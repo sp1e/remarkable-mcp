@@ -18,6 +18,7 @@ TIDSGRANS_S = 120
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 FILNAMN = re.compile(rf"(?:\./)?({UUID.pattern})\.(metadata|content)")
 SIDFIL = re.compile(rf"\./({UUID.pattern})/({UUID.pattern})\.rm (\d+) (\d+)")
+OPPEN_FIL = re.compile(rf"xochitl/({UUID.pattern})[/.]")
 MAX_FILER_PER_ANROP = 200
 MAX_FILSTORLEK = 16 * 1024 * 1024
 BLOCK = 1024 * 1024
@@ -110,6 +111,12 @@ class Platta:
             treffar = (SIDFIL.fullmatch(rad.strip()) for rad in svar.decode("utf-8", "replace").splitlines())
             ut |= {(t[1], t[2]): f"{t[3]}-{t[4]}" for t in treffar if t and t[1] in tillatna}
         return ut
+
+    def oppet_dokument(self) -> str | None:
+        """Dokumentet som appen har öppet just nu, eller None när det inte går att avgöra."""
+        svar = self._kor("ls -l /proc/$(pidof xochitl)/fd 2>/dev/null").decode("utf-8", "replace")
+        ids = set(OPPEN_FIL.findall(svar))
+        return ids.pop() if len(ids) == 1 else None
 
     def _las_tar(self, kommando: str) -> dict[str, dict]:
         data = self._kor(kommando)

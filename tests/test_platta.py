@@ -12,6 +12,18 @@ DOK = "3d4e2bd7-4998-4556-8876-b95c0d4abb2c"
 SIDA = "9b1ad61b-9f81-4788-a918-a03b8b4bcd5c"
 
 
+def test_oppet_dokument_ur_appens_oppna_filer():
+    svar = f"lr-x 1 root root 64 Nov 6 10 -> /home/root/.local/share/remarkable/xochitl/{DOK}/{SIDA}.rm\n".encode()
+    fake = Fake(svar.replace(f"/{SIDA}.rm".encode(), b".metadata"))
+    assert Platta(fake).oppet_dokument() == DOK
+
+
+def test_oppet_dokument_ar_okant_utan_exakt_en_traff():
+    annan = "11111111-1111-4111-8111-111111111111"
+    assert Platta(Fake(b"")).oppet_dokument() is None
+    assert Platta(Fake(f"xochitl/{DOK}.metadata xochitl/{annan}.metadata".encode())).oppet_dokument() is None
+
+
 def tar_av(filer: dict[str, bytes]) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as t:

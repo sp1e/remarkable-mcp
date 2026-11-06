@@ -1,0 +1,56 @@
+"""Handstilen. Fångar text utanför sidan, tappade å, ä, ö och svar som inte får plats."""
+from math import dist
+
+import pytest
+
+from remarkable_mcp.handstil import MAX_STEG, RADHOJD, drag_for_text, rensa_text
+
+
+def _punkter(drag):
+    return [p for d in drag for p in d]
+
+
+def test_text_blir_drag_inom_given_bredd():
+    drag = drag_for_text("hej på dig " * 12, 100.0, 200.0, 800.0, max_rader=20)
+    xs = [x for x, _ in _punkter(drag)]
+    assert min(xs) >= 100.0 and max(xs) <= 900.0
+
+
+def test_y_vaxer_nerat_och_borjar_vid_angiven_rad():
+    ys = [y for _, y in _punkter(drag_for_text("hej", 0.0, 300.0, 800.0, max_rader=1))]
+    assert 300.0 <= min(ys) and max(ys) < 300.0 + 2 * RADHOJD
+
+
+def test_varje_steg_ar_kort_nog_for_en_mjuk_linje():
+    for d in drag_for_text("kan", 0.0, 0.0, 800.0, max_rader=1):
+        assert all(dist(a, b) <= MAX_STEG + 0.01 for a, b in zip(d, d[1:]))
+
+
+@pytest.mark.parametrize("bokstav, bas, extra", [("ä", "a", 2), ("ö", "o", 2), ("å", "a", 1), ("Ä", "A", 2), ("Å", "A", 1)])
+def test_svenska_bokstaver_far_sina_prickar(bokstav, bas, extra):
+    assert len(drag_for_text(bokstav, 0.0, 0.0, 800.0, 1)) == len(drag_for_text(bas, 0.0, 0.0, 800.0, 1)) + extra
+
+
+def test_prickarna_ligger_over_bokstaven():
+    drag = drag_for_text("ä", 0.0, 0.0, 800.0, 1)
+    assert max(y for _, y in drag[-1]) < min(y for _, y in drag[0])
+
+
+def test_for_lang_text_kortas_till_raderna_som_far_plats():
+    ett = drag_for_text("ord " * 300, 0.0, 0.0, 400.0, max_rader=2)
+    ys = [y for _, y in _punkter(ett)]
+    assert max(ys) < 0.0 + 3 * RADHOJD
+    assert len(ett) < len(drag_for_text("ord " * 300, 0.0, 0.0, 400.0, max_rader=40))
+
+
+def test_inga_rader_ger_inga_drag():
+    assert drag_for_text("hej", 0.0, 0.0, 400.0, max_rader=0) == []
+
+
+def test_ett_ord_bredare_an_sidan_ryms_anda():
+    xs = [x for x, _ in _punkter(drag_for_text("o" * 200, 0.0, 0.0, 300.0, max_rader=30))]
+    assert max(xs) <= 300.0
+
+
+def test_tecken_utan_glyf_byts_eller_tas_bort():
+    assert rensa_text("a—b “c” … \U0001f600") == 'a-b "c" ...'
