@@ -106,7 +106,7 @@ def pen_info(lage: Pennlage, flagga: int, px: int, py: int) -> POINTER_PEN_INFO:
     info.pointerInfo.ptPixelLocation = wintypes.POINT(px, py)
     info.penFlags = PEN_FLAG_ERASER if lage.sudd else 0
     info.penMask = PEN_MASK_ALLT
-    info.pressure = round(min(lage.tryck, 4096) / 4096 * WINDOWS_TRYCK)
+    info.pressure = round(max(0, min(lage.tryck, 4096)) / 4096 * WINDOWS_TRYCK)
     info.tiltX = max(-MAX_TILT, min(MAX_TILT, round(lage.lutning_x / TILT_PER_GRAD)))
     info.tiltY = max(-MAX_TILT, min(MAX_TILT, round(lage.lutning_y / TILT_PER_GRAD)))
     return info
@@ -171,7 +171,11 @@ def main() -> int:
     val = argparse.ArgumentParser(description="Plattan som ritplatta i Windows. Rita i en tom anteckningsbok.")
     val.add_argument("--liggande", action="store_true", help="plattan ligger med långsidan mot skärmen")
     argument = val.parse_args()
-    kalibrering = las_kalibrering(datamapp(os.environ) / "penna.json") or Kalibrering()
+    try:
+        kalibrering = las_kalibrering(datamapp(os.environ) / "penna.json") or Kalibrering()
+    except ValueError as fel:
+        print(f"Kalibreringen går inte att läsa: {fel}", file=sys.stderr)
+        return 1
     ctypes.windll.user32.SetProcessDPIAware()
     penna = WindowsPenna(_huvudskarm(), kalibrering, argument.liggande)
     tolk = Penntolk()

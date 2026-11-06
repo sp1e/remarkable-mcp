@@ -16,7 +16,7 @@ from remarkable_mcp.lager import Textlager
 from remarkable_mcp.platta import Platta, PlattanSvararInte
 from remarkable_mcp.rendering import OlasbarSida
 from remarkable_mcp.tjanst import Anteckningar, Nekad
-from remarkable_mcp.uppladdning import Avvisad, ladda_upp
+from remarkable_mcp.uppladdning import Avvisad, i_utkorgen, ladda_upp
 
 INSTRUKTIONER = (
     "Läser användarens handskrivna reMarkable-anteckningar över USB. Läsverktygen ändrar inget på plattan. "
@@ -99,11 +99,12 @@ def bygg_server(tjanst: Anteckningar, lagg_pa_plattan: Callable[[Path], None] = 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False))
     @_sakert
     def remarkable_ladda_upp(sokvag: str) -> str:
-        """Lägger en lokal PDF eller EPUB i plattans rotmapp via USB-webben.
+        """Lägger en PDF eller EPUB ur utkorgen i plattans rotmapp via USB-webben.
 
-        Använd bara när användaren bett om just den filen. Kräver att USB-webben är påslagen.
+        Använd bara när användaren bett om just den filen. Filen måste ligga i utkorgen, och felmeddelandet
+        visar var den är. Kräver att USB-webben är påslagen.
         """
-        lagg_pa_plattan(Path(sokvag))
+        lagg_pa_plattan(i_utkorgen(sokvag, tjanst.utkorg))
         return "Uppladdad."
 
     return server
@@ -121,7 +122,8 @@ def las_sparrade(miljo: Mapping[str, str]) -> set[str]:
 
 
 def datamapp(miljo: Mapping[str, str]) -> Path:
-    return Path(miljo.get("REMARKABLE_DATA") or Path(miljo["LOCALAPPDATA"]) / "remarkable-mcp")
+    """Hemmappen, eftersom Claude-appen dirigerar om skrivningar i AppData till sitt eget paket."""
+    return Path(miljo.get("REMARKABLE_DATA") or Path.home() / ".remarkable-mcp")
 
 
 def ssh_nyckel(miljo: Mapping[str, str]) -> str:
@@ -134,6 +136,7 @@ def vard(miljo: Mapping[str, str]) -> str:
 
 def bygg_tjanst(miljo: Mapping[str, str]) -> Anteckningar:
     data = datamapp(miljo)
+    (data / "utkorg").mkdir(parents=True, exist_ok=True)
     platta = Platta.over_ssh(vard(miljo), ssh_nyckel(miljo))
     return Anteckningar(platta, Textlager(data / "texter.json"), las_sparrade(miljo), data)
 

@@ -1,9 +1,12 @@
 """Pennhändelser. Fångar halva poster, fel axel och drag som lämnar pennan nere."""
+import subprocess
+
 import pytest
 
 from remarkable_mcp.penna import (
     ABS_AVSTAND,
     ABS_LUTNING_X,
+    ABS_LUTNING_Y,
     ABS_TRYCK,
     ABS_X,
     ABS_Y,
@@ -21,6 +24,8 @@ from remarkable_mcp.penna import (
     drag_som_paket,
     kalibrering_ur_par,
     las_kalibrering,
+    Lutningsvakt,
+    Pennskrivare,
     spara_kalibrering,
 )
 
@@ -98,12 +103,112 @@ def test_kalibrering_med_punkter_pa_linje_nekas():
 
 def test_kalibrering_overlever_omstart(tmp_path):
     fil = tmp_path / "penna.json"
-    spara_kalibrering(fil, Kalibrering(1, 2, 3, 4, 5, 6))
-    assert las_kalibrering(fil) == Kalibrering(1, 2, 3, 4, 5, 6)
+    spara_kalibrering(fil, Kalibrering(6.8, 0.0, 4810.0, 0.0, 6.9, 10.0))
+    assert las_kalibrering(fil) == Kalibrering(6.8, 0.0, 4810.0, 0.0, 6.9, 10.0)
+
+
+def test_kalibrering_som_inte_ryms_pa_skrivytan_avvisas(tmp_path):
+    fil = tmp_path / "penna.json"
+    spara_kalibrering(fil, Kalibrering(1000.0, 0.0, 0.0, 0.0, 1000.0, 0.0))
+    with pytest.raises(ValueError):
+        las_kalibrering(fil)
+
+
+@pytest.mark.parametrize("innehall", ["inte json", "{}", '{"xx": "a"}', '{"okand": 1}'])
+def test_trasig_kalibrering_avvisas(tmp_path, innehall):
+    fil = tmp_path / "penna.json"
+    fil.write_text(innehall, encoding="utf-8")
+    with pytest.raises(ValueError):
+        las_kalibrering(fil)
 
 
 def test_saknad_kalibrering_ger_none(tmp_path):
     assert las_kalibrering(tmp_path / "saknas.json") is None
+
+
+def test_injicerade_drag_saknar_lutning():
+    vakt = Lutningsvakt()
+    assert not any(vakt.mata(p) for p in drag_som_paket([(10, 20), (30, 40)]))
+
+
+def test_lutning_visar_en_riktig_penna():
+    assert Lutningsvakt().mata(post(EV_ABS, ABS_LUTNING_X, 100) + rapport())
+
+
+def test_lutning_hittas_aven_delad_mellan_block():
+    vakt = Lutningsvakt()
+    data = rapport() + post(EV_ABS, ABS_LUTNING_Y, 100)
+    assert not vakt.mata(data[:30])
+    assert vakt.mata(data[30:])
+
+
+class FalskRor:
+    def __init__(self, fel_efter=None):
+        self.skrivet = b""
+        self.fel_efter = fel_efter
+        self.stangd = False
+
+    def write(self, data):
+        if self.fel_efter == 0:
+            raise BrokenPipeError
+        if self.fel_efter:
+            self.fel_efter -= 1
+        self.skrivet += data
+
+    def flush(self):
+        pass
+
+    def close(self):
+        self.stangd = True
+
+
+class FalskProcess:
+    def __init__(self, ror, tidsgrans=False):
+        self.stdin = ror
+        self.tidsgrans = tidsgrans
+        self.dodad = False
+
+    def wait(self, timeout=None):
+        if self.tidsgrans and not self.dodad:
+            raise subprocess.TimeoutExpired("ssh", timeout)
+
+    def kill(self):
+        self.dodad = True
+
+
+def skrivare(monkeypatch, process):
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: process)
+    return Pennskrivare("v", "n", paus_s=0)
+
+
+def test_avbrutet_drag_lyfter_pennan(monkeypatch):
+    process = FalskProcess(FalskRor())
+
+    def halvt():
+        paket = drag_som_paket([(10, 20), (30, 40)])
+        yield from paket[:3]
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        with skrivare(monkeypatch, process) as penna:
+            penna.spela(halvt())
+    assert (EV_KEY, BTN_BERORING, 0) in poster(process.stdin.skrivet)
+    assert (EV_KEY, BTN_PENNA, 0) in poster(process.stdin.skrivet)
+
+
+def test_fardigt_drag_lyfts_bara_en_gang(monkeypatch):
+    process = FalskProcess(FalskRor())
+    with skrivare(monkeypatch, process) as penna:
+        penna.spela(drag_som_paket([(10, 20), (30, 40)]))
+    assert poster(process.stdin.skrivet).count((EV_KEY, BTN_BERORING, 0)) == 1
+
+
+def test_bruten_anslutning_lamnar_ingen_process_kvar(monkeypatch):
+    process = FalskProcess(FalskRor(fel_efter=2), tidsgrans=True)
+    with pytest.raises(OSError):
+        with skrivare(monkeypatch, process) as penna:
+            penna.spela(drag_som_paket([(10, 20), (30, 40)]))
+    assert process.dodad and process.stdin.stangd
 
 
 def test_drag_borjar_i_luften_och_slutar_lyft():

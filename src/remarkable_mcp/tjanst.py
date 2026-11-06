@@ -43,6 +43,10 @@ class Anteckningar:
         self._sparrade = sparrade_mappar
         self._data = Path(data)
 
+    @property
+    def utkorg(self) -> Path:
+        return self._data / "utkorg"
+
     def _katalog(self) -> Katalog:
         metadata = self._platta.metadata()
         saknade = saknade_sparrar(metadata, self._sparrade)

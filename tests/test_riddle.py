@@ -5,6 +5,7 @@ import pytest
 
 from remarkable_mcp.penna import Kalibrering, Pennlage
 from remarkable_mcp.rendering import BREDD, HOJD
+from remarkable_mcp.tjanst import Nekad
 from remarkable_mcp.riddle import (
     BERORING_MARGINAL_S,
     KalibreringMisslyckades,
@@ -15,18 +16,26 @@ from remarkable_mcp.riddle import (
     Svarsfel,
     Vakt,
     claude_argv,
+    claude_miljo,
     kalibrera,
     kontrollera_konto,
     last_svar,
     rita_drag,
     skriv_med_pennan,
     startrad,
+    valj_bok,
 )
 
 NERE = Pennlage(x=100, y=200, narvaro=True, nere=True, tryck=2000)
 UPPE = Pennlage(x=100, y=200, narvaro=True)
 BORTA = Pennlage(x=100, y=200)
 SUDD = Pennlage(x=100, y=200, narvaro=True, nere=True, tryck=2000, sudd=True)
+
+
+def ny_vakt():
+    vakt = Vakt()
+    vakt.bok(True)
+    return vakt
 
 
 def _skrivet_drag(vakt, nu=0.0, sista=BORTA):
@@ -38,27 +47,51 @@ def _skrivet_drag(vakt, nu=0.0, sista=BORTA):
 
 
 def test_paus_efter_skrivet_ger_draget():
-    vakt = Vakt()
+    vakt = ny_vakt()
     _skrivet_drag(vakt)
     assert vakt.redo(0.4 + PAUS_S - 0.1) is None
     assert vakt.redo(0.4 + PAUS_S + 0.1) == [[(100, 200), (300, 500)]]
 
 
-def test_pennan_i_luften_ar_ingen_paus():
+def test_streck_i_en_annan_bok_samlas_aldrig():
     vakt = Vakt()
+    _skrivet_drag(vakt)
+    vakt.bok(True)
+    assert vakt.redo(100.0) is None
+
+
+def test_bok_som_lamnas_tar_fragan_med_sig():
+    vakt = ny_vakt()
+    _skrivet_drag(vakt)
+    vakt.bok(False)
+    vakt.bok(True)
+    assert vakt.redo(100.0) is None
+
+
+def test_drag_som_borjade_i_en_annan_bok_foljer_inte_med():
+    vakt = Vakt()
+    vakt.penna(NERE, 0.0)
+    vakt.bok(True)
+    vakt.penna(Pennlage(x=300, y=500, narvaro=True, nere=True, tryck=2000), 0.1)
+    vakt.penna(BORTA, 0.2)
+    assert vakt.redo(100.0) is None
+
+
+def test_pennan_i_luften_ar_ingen_paus():
+    vakt = ny_vakt()
     _skrivet_drag(vakt, sista=UPPE)
     assert vakt.redo(100.0) is None
 
 
 def test_ingen_fraga_utan_skrivet():
-    vakt = Vakt()
+    vakt = ny_vakt()
     vakt.penna(UPPE, 0.0)
     vakt.penna(BORTA, 0.1)
     assert vakt.redo(100.0) is None
 
 
 def test_sudd_som_sista_streck_ar_ingen_fraga():
-    vakt = Vakt()
+    vakt = ny_vakt()
     _skrivet_drag(vakt)
     vakt.penna(SUDD, 0.5)
     vakt.penna(BORTA, 0.6)
@@ -66,21 +99,21 @@ def test_sudd_som_sista_streck_ar_ingen_fraga():
 
 
 def test_beroring_efter_strecket_avbryter():
-    vakt = Vakt()
+    vakt = ny_vakt()
     _skrivet_drag(vakt)
     vakt.beroring(0.4 + BERORING_MARGINAL_S + 0.1)
     assert vakt.redo(100.0) is None
 
 
 def test_handflatan_som_slapper_direkt_efter_strecket_avbryter_inte():
-    vakt = Vakt()
+    vakt = ny_vakt()
     _skrivet_drag(vakt)
     vakt.beroring(0.4 + BERORING_MARGINAL_S / 2)
     assert vakt.redo(100.0) is not None
 
 
 def test_beroring_visar_sidbyte_och_nollstaller_botten():
-    vakt = Vakt()
+    vakt = ny_vakt()
     vakt.notera_botten(900.0)
     _skrivet_drag(vakt)
     vakt.beroring(100.0)
@@ -99,29 +132,37 @@ def test_sida_utan_plats_ger_ingen_rad():
     assert startrad(HOJD - 5.0, 0.0) == INGEN_PLATS
 
 
-def test_konto_maste_vara_privat(tmp_path):
-    fil = tmp_path / "claude.json"
-    fil.write_text(json.dumps({"oauthAccount": {"emailAddress": "x@pm.me"}}), encoding="utf-8")
-    kontrollera_konto(fil)
+PRIVAT = {"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty", "email": "x@pm.me"}
 
 
-@pytest.mark.parametrize("innehall", [{"oauthAccount": {"emailAddress": "x@annat.se"}}, {"oauthAccount": {}}, {}])
-def test_annat_konto_nekas(tmp_path, innehall):
-    fil = tmp_path / "claude.json"
-    fil.write_text(json.dumps(innehall), encoding="utf-8")
+def test_privat_konto_godkanns():
+    kontrollera_konto(json.dumps(PRIVAT))
+
+
+@pytest.mark.parametrize("andring", [
+    {"email": "x@annat.se"}, {"email": ""}, {"authMethod": "console"}, {"apiProvider": "bedrock"}, {"loggedIn": False}])
+def test_annat_konto_nekas(andring):
     with pytest.raises(FelKonto):
-        kontrollera_konto(fil)
+        kontrollera_konto(json.dumps({**PRIVAT, **andring}))
 
 
-def test_saknad_kontofil_nekas(tmp_path):
+@pytest.mark.parametrize("utdata", ["", "inte json", "[]"])
+def test_oklart_kontosvar_nekas(utdata):
     with pytest.raises(FelKonto):
-        kontrollera_konto(tmp_path / "saknas.json")
+        kontrollera_konto(utdata)
+
+
+def test_claude_far_varken_nycklar_eller_anvandarens_minne():
+    miljo = claude_miljo({"PATH": "p", "ANTHROPIC_API_KEY": "n", "CLAUDE_CODE_OAUTH_TOKEN": "n",
+                          "ANTHROPIC_AUTH_TOKEN": "n", "ANTHROPIC_BASE_URL": "n"})
+    assert miljo["PATH"] == "p" and not any(k.startswith("ANTHROPIC") or k.endswith("TOKEN") for k in miljo)
+    assert miljo["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1" and miljo["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
 
 
 def test_claude_startas_utan_verktyg_och_utan_koppling_till_andra_system():
     argv = claude_argv("claude")
     assert argv[argv.index("--tools") + 1] == ""
-    assert "--strict-mcp-config" in argv and "--no-session-persistence" in argv
+    assert {"--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"} <= set(argv)
     assert argv[argv.index("--setting-sources") + 1] == "project"
     assert "--bare" not in argv and "--dangerously-skip-permissions" not in argv
 
@@ -135,6 +176,16 @@ def test_svaret_tas_ur_sista_resultatraden():
 def test_misslyckat_svar_blir_fel(utdata):
     with pytest.raises(Svarsfel):
         last_svar(utdata)
+
+
+def test_boken_valjs_pa_namn():
+    assert valj_bok([{"id": "a", "namn": "Annan"}, {"id": "b", "namn": "Riddle"}]) == "b"
+
+
+@pytest.mark.parametrize("lista", [[], [{"id": "a", "namn": "Riddle"}, {"id": "b", "namn": "Riddle"}]])
+def test_saknad_eller_dubblerad_bok_nekas(lista):
+    with pytest.raises(Nekad):
+        valj_bok(lista)
 
 
 def test_drag_ritas_som_bild():
@@ -160,7 +211,7 @@ def _riddle(platta=None, svar="Hej Simon.", skriv=None, reserv=None):
 
 def test_svaret_skrivs_i_pennans_koordinater_under_fragan():
     riddle, skrivna = _riddle()
-    vakt = Vakt()
+    vakt = ny_vakt()
     assert riddle.svara([[(4000, 3000), (5000, 3000)]], vakt, lambda: False) == "skrivet"
     assert skrivna and all(0 <= x <= 9620 and 3000 < y <= 13000 for d in skrivna for x, y in d)
     assert vakt.botten > 3000 * HOJD / 13000
@@ -206,7 +257,7 @@ def test_den_som_fortsatter_skriva_far_inget_svar_mitt_i_tanken():
 
 
 def test_fragan_ligger_kvar_nar_skribenten_fortsatter():
-    vakt = Vakt()
+    vakt = ny_vakt()
     vakt.lagg_tillbaka([[(1, 1), (2, 2)]], 0.0)
     _skrivet_drag(vakt, nu=1.0)
     assert vakt.redo(1.4 + PAUS_S - 0.1) is None
@@ -299,7 +350,7 @@ class FalskBok:
 
 
 def test_kalibrering_hittar_spegling_och_axelbyte(tmp_path):
-    sann = Kalibrering(0.0, 6.9, 100.0, -6.8, 0.0, 12000.0)
+    sann = Kalibrering(0.0, 5.14, 0.0, -9.26, 0.0, 6500.0)
     bok = FalskBok(sann)
 
     def spela(punkter):

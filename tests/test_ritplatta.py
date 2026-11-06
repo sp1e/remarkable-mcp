@@ -97,6 +97,10 @@ def test_sudden_sags_till_windows():
     assert pen_info(Pennlage(sudd=True), 1, 0, 0).penFlags & PEN_FLAG_ERASER
 
 
+def test_negativt_tryck_blir_noll():
+    assert pen_info(Pennlage(tryck=-5), 1, 0, 0).pressure == 0
+
+
 def test_orimlig_lutning_klipps():
     assert pen_info(Pennlage(lutning_x=20000), 1, 0, 0).tiltX == 90
 

@@ -19,11 +19,16 @@ class Orderbok:
         self._namn = namn
 
     def _dokument_id(self) -> str | None:
-        return next((r["id"] for r in self._tjanst.lista() if r["namn"] == self._namn), None)
+        """Två böcker med samma namn nekas, så att en ny bok aldrig tar över rollen."""
+        traffar = [r["id"] for r in self._tjanst.lista() if r["namn"] == self._namn]
+        if len(traffar) > 1:
+            raise Nekad(f"Det finns flera böcker som heter {self._namn}.")
+        return traffar[0] if traffar else None
 
     def nya(self) -> list[dict]:
         """Bokens olästa sidor som PNG-filer på datorn."""
-        rad = next((r for r in self._tjanst.nytt() if r["namn"] == self._namn), None)
+        dokument_id = self._dokument_id()
+        rad = next((r for r in self._tjanst.nytt() if r["id"] == dokument_id), None)
         if rad is None:
             return []
         self._mapp.mkdir(parents=True, exist_ok=True)

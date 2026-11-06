@@ -35,6 +35,15 @@ def bok(tjanst, tmp_path):
     return Orderbok(tjanst, tmp_path / "order")
 
 
+@pytest.mark.parametrize("anrop", [lambda b: b.nya(), lambda b: b.klar(1, "text")])
+def test_tva_bocker_med_samma_namn_nekas(bok, platta, anrop):
+    annan = "b0b0b0b0-0000-4000-8000-000000000002"
+    platta.meta[annan] = meta("Till HK-47")
+    platta.innehall[annan] = content(S1)
+    with pytest.raises(Nekad):
+        anrop(bok)
+
+
 def test_ny_sida_ger_bildfil(bok):
     nya = bok.nya()
     assert [n["sida"] for n in nya] == [1]

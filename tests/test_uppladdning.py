@@ -7,7 +7,32 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from remarkable_mcp.platta import PlattanSvararInte
-from remarkable_mcp.uppladdning import MAX_UPPLADDNING, Avvisad, _sakert_namn, ladda_upp
+from remarkable_mcp.uppladdning import MAX_UPPLADDNING, Avvisad, _sakert_namn, i_utkorgen, ladda_upp
+
+
+def test_fil_i_utkorgen_godkanns(tmp_path):
+    (tmp_path / "guide.pdf").write_bytes(b"%PDF")
+    assert i_utkorgen(str(tmp_path / "guide.pdf"), tmp_path) == (tmp_path / "guide.pdf").resolve()
+
+
+def test_bara_filnamnet_letas_i_utkorgen(tmp_path):
+    (tmp_path / "guide.pdf").write_bytes(b"%PDF")
+    assert i_utkorgen("guide.pdf", tmp_path) == (tmp_path / "guide.pdf").resolve()
+
+
+@pytest.mark.parametrize("sokvag", ["..\\hemlig.pdf", "../hemlig.pdf", "C:\\Windows\\win.ini.pdf"])
+def test_fil_utanfor_utkorgen_avvisas(tmp_path, sokvag):
+    with pytest.raises(Avvisad, match="utkorgen"):
+        i_utkorgen(sokvag, tmp_path / "ut")
+
+
+@pytest.mark.parametrize("sokvag", ["\\\\angripare\\delad\\x.pdf", "//angripare/delad/x.pdf", "\\\\?\\UNC\\a\\b\\x.pdf"])
+def test_natverkssokvag_ror_aldrig_filsystemet(tmp_path, sokvag, monkeypatch):
+    def forbjudet(*_):
+        raise AssertionError("filsystemet rördes")
+    monkeypatch.setattr("pathlib.Path.resolve", forbjudet)
+    with pytest.raises(Avvisad, match="Nätverk"):
+        i_utkorgen(sokvag, tmp_path)
 
 
 class FalskUsbwebb(BaseHTTPRequestHandler):

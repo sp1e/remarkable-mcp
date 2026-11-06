@@ -1,6 +1,7 @@
 """MCP-ytan. Fångar att ett verktyg kan skriva på plattan eller läcker interna fel."""
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 from mcp.server.fastmcp.exceptions import ToolError
@@ -8,7 +9,7 @@ from mcp.types import ImageContent, TextContent
 
 from test_tjanst import ANDRA, FRI, JOBB, FalskPlatta
 from remarkable_mcp.lager import Textlager
-from remarkable_mcp.server import bygg_server, las_sparrade
+from remarkable_mcp.server import bygg_server, datamapp, las_sparrade
 from remarkable_mcp.tjanst import Anteckningar
 from remarkable_mcp.uppladdning import Avvisad
 
@@ -99,8 +100,24 @@ def test_ladda_upp_skickar_filen_vidare(tmp_path):
     uppladdade = []
     server = bygg_server(Anteckningar(FalskPlatta(), Textlager(tmp_path / "t.json"), {"Jobb"}, tmp_path),
                          uppladdade.append)
-    delar = anropa(server, "remarkable_ladda_upp", sokvag=str(tmp_path / "guide.pdf"))
-    assert uppladdade == [tmp_path / "guide.pdf"] and delar[0].text == "Uppladdad."
+    fil = tmp_path / "utkorg" / "guide.pdf"
+    delar = anropa(server, "remarkable_ladda_upp", sokvag=str(fil))
+    assert uppladdade == [fil.resolve()] and delar[0].text == "Uppladdad."
+
+
+def test_ladda_upp_vagrar_fil_utanfor_utkorgen(tmp_path):
+    uppladdade = []
+    server = bygg_server(Anteckningar(FalskPlatta(), Textlager(tmp_path / "t.json"), {"Jobb"}, tmp_path),
+                         uppladdade.append)
+    with pytest.raises(ToolError, match="utkorgen"):
+        anropa(server, "remarkable_ladda_upp", sokvag=str(tmp_path / "budget.pdf"))
+    assert uppladdade == []
+
+
+def test_datamappen_ligger_utanfor_appdata(monkeypatch, tmp_path):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    assert datamapp({}) == tmp_path / ".remarkable-mcp"
+    assert datamapp({"REMARKABLE_DATA": "D:/x"}) == Path("D:/x")
 
 
 def test_avvisad_fil_ger_begripligt_fel(tmp_path):

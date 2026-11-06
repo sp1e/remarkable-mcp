@@ -6,6 +6,7 @@ Skrivna händelser ritas av plattans egen app, som också sparar dem. Inga filer
 from __future__ import annotations
 
 import json
+import logging
 import struct
 import subprocess
 import time
@@ -27,6 +28,10 @@ AVSTAND_LUFT = 200
 TRYCK_DRAG = 2200
 PAUS_PAKET_S = 0.004
 LASBLOCK = 4096
+STANG_S = 10
+MARGINAL_YTA = 0.2
+
+logg = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -86,6 +91,14 @@ class Kalibrering:
         a, b = x - self.x0, y - self.y0
         return ((self.yy * a - self.xy * b) / det, (self.xx * b - self.yx * a) / det)
 
+    def rimlig(self) -> bool:
+        """Sidans hörn ska hamna på skrivytan, annars är värdena trasiga."""
+        if self.xx * self.yy == self.xy * self.yx:
+            return False
+        horn = [self.till_enhet(x, y) for x in (-BREDD / 2, BREDD / 2) for y in (0, HOJD)]
+        return all(abs(x - MAX_X / 2) <= MAX_X * (0.5 + MARGINAL_YTA) and
+                   abs(y - MAX_Y / 2) <= MAX_Y * (0.5 + MARGINAL_YTA) for x, y in horn)
+
 
 def _los(punkter: list[tuple[float, float]], varden: list[float]) -> tuple[float, float, float]:
     """Löser a*x + b*y + c = värde för tre punkter."""
@@ -114,11 +127,26 @@ def spara_kalibrering(fil: Path, kalibrering: Kalibrering) -> None:
 
 
 def las_kalibrering(fil: Path) -> Kalibrering | None:
-    return Kalibrering(**json.loads(fil.read_text(encoding="utf-8"))) if fil.exists() else None
+    """Saknad fil ger None. En trasig fil ger ValueError, så att pennan aldrig ritar på fel plats."""
+    if not fil.exists():
+        return None
+    falt = json.loads(fil.read_text(encoding="utf-8"))
+    if not isinstance(falt, dict) or set(falt) != set(asdict(Kalibrering())):
+        raise ValueError(f"{fil} har fel fält.")
+    try:
+        kalibrering = Kalibrering(**{namn: float(varde) for namn, varde in falt.items()})
+    except TypeError as fel:
+        raise ValueError(f"{fil} har värden som inte är tal.") from fel
+    if not kalibrering.rimlig():
+        raise ValueError(f"{fil} ryms inte på skrivytan.")
+    return kalibrering
 
 
 def _paket(*poster: tuple[int, int, int]) -> bytes:
     return b"".join(HANDELSE.pack(0, 0, *post) for post in (*poster, (EV_SYN, 0, 0)))
+
+
+LYFT = _paket((EV_KEY, BTN_BERORING, 0), (EV_ABS, ABS_TRYCK, 0)) + _paket((EV_KEY, BTN_PENNA, 0))
 
 
 def drag_som_paket(punkter: list[tuple[int, int]], tryck: int = TRYCK_DRAG) -> list[bytes]:
@@ -148,24 +176,56 @@ def strom(vard: str, nyckel: str, enhet: str = ENHET_PENNA) -> Iterator[bytes]:
         process.wait()
 
 
+class Lutningsvakt:
+    """Injicerade drag saknar lutning, så lutning i strömmen betyder att en riktig penna är nära."""
+
+    def __init__(self):
+        self._rest = b""
+
+    def mata(self, data: bytes) -> bool:
+        data = self._rest + data
+        hela = len(data) - len(data) % HANDELSE.size
+        self._rest = data[hela:]
+        return any(typ == EV_ABS and kod in (ABS_LUTNING_X, ABS_LUTNING_Y)
+                   for _, _, typ, kod, _ in HANDELSE.iter_unpack(data[:hela]))
+
+
 class Pennskrivare:
     """Spelar upp drag på plattan i pennans takt. dd delar strömmen i hela poster, som kärnan kräver."""
 
     def __init__(self, vard: str, nyckel: str, paus_s: float = PAUS_PAKET_S):
         self._paus_s = paus_s
+        self._pagar = False
         self._process = subprocess.Popen(
             ssh_argv(vard, nyckel, f"dd ibs={LASBLOCK} obs={HANDELSE.size} of={ENHET_PENNA}"),
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    def _skriv(self, data: bytes) -> None:
+        self._process.stdin.write(data)
+        self._process.stdin.flush()
+
     def spela(self, paket: Iterable[bytes]) -> None:
+        self._pagar = True
         for data in paket:
-            self._process.stdin.write(data)
-            self._process.stdin.flush()
+            self._skriv(data)
             time.sleep(self._paus_s)
+        self._pagar = False
 
     def __enter__(self) -> "Pennskrivare":
         return self
 
     def __exit__(self, *_) -> None:
-        self._process.stdin.close()
-        self._process.wait(timeout=10)
+        """Ett avbrutet drag lyfts, så att plattan aldrig blir kvar med pennan nere."""
+        try:
+            if self._pagar:
+                self._skriv(LYFT)
+            self._process.stdin.close()
+            self._process.wait(timeout=STANG_S)
+        except (OSError, subprocess.TimeoutExpired) as fel:
+            logg.warning("Pennskrivaren stängdes med fel: %s", fel)
+            self._process.kill()
+            self._process.wait()
+            try:
+                self._process.stdin.close()
+            except OSError as stangfel:
+                logg.debug("Röret var redan stängt: %s", stangfel)

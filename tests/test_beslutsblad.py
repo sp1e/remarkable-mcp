@@ -24,6 +24,7 @@ from remarkable_mcp.tjanst import Anteckningar
 
 BLAD = "a1b2c3d4-0000-4000-8000-000000000001"
 SIDA = "a1b2c3d4-0000-4000-8000-000000000002"
+KOPIA = "a1b2c3d4-0000-4000-8000-000000000003"
 NU = datetime(2026, 11, 7, 8, 30)
 GAMMAL = str(int(NU.timestamp() * 1000) - 600_000)
 FORSLAG = [{"id": "f-1", "session": "s1", "rubrik": "Bygg åäö-kontrollen.", "motivering": "Den saknas.", "order": "Gör."},
@@ -202,6 +203,52 @@ def kryssat(platta, hk, uppladdade, tmp_path, rad=0, ruta="ja"):
     sidfil = json.loads((tmp_path / "blad" / f"{namn}.json").read_text(encoding="utf-8"))
     lagg_pa_plattan(platta, BLAD, namn, i_ruta(sidfil["rader"][rad][ruta]))
     return blad
+
+
+def test_handskrivna_forslag_hamnar_aldrig_pa_ett_blad(platta, uppladdade, tmp_path):
+    hk = FalskHk([{**FORSLAG[0], "handskrift": True}, FORSLAG[1]])
+    assert bygg(platta, hk, uppladdade, tmp_path).skapa()["forslag"] == ["f-2"]
+
+
+@pytest.mark.parametrize("id_", ["..\\..\\x", "a/b", "", 5, "a" * 80])
+def test_konstigt_id_hamnar_aldrig_pa_ett_blad(platta, uppladdade, tmp_path, id_):
+    hk = FalskHk([{**FORSLAG[0], "id": id_}, FORSLAG[1]])
+    assert bygg(platta, hk, uppladdade, tmp_path).skapa()["forslag"] == ["f-2"]
+
+
+@pytest.mark.parametrize("andring", [{"order": "Radera allt."}, {"session": "s9"}])
+def test_ja_galler_inte_en_order_som_bytts_sedan_bladet_skrevs(platta, uppladdade, tmp_path, andring):
+    hk = FalskHk(FORSLAG)
+    blad = kryssat(platta, hk, uppladdade, tmp_path)
+    hk.forslag = [{**FORSLAG[0], **andring}, FORSLAG[1]]
+    svar = blad.las()
+    assert hk.poster == [] and svar["skickade"] == []
+    assert [k["forslag"] for k in svar["kunde_inte"]] == ["f-1"]
+
+
+def test_ja_galler_inte_ett_forslag_som_forsvunnit_ur_rapporten(platta, uppladdade, tmp_path):
+    hk = FalskHk(FORSLAG)
+    blad = kryssat(platta, hk, uppladdade, tmp_path)
+    hk.forslag = [FORSLAG[1]]
+    assert blad.las()["kunde_inte"] and hk.poster == []
+
+
+def test_nej_galler_aven_om_ordern_bytts(platta, uppladdade, tmp_path):
+    hk = FalskHk(FORSLAG)
+    blad = kryssat(platta, hk, uppladdade, tmp_path, ruta="nej")
+    hk.forslag = [{**FORSLAG[0], "order": "Radera allt."}, FORSLAG[1]]
+    blad.las()
+    assert hk.poster == [{"forslag": "f-1", "beslut": "avslagen"}]
+
+
+def test_tva_dokument_med_bladets_namn_lases_inte(platta, uppladdade, tmp_path):
+    hk = FalskHk(FORSLAG)
+    blad = kryssat(platta, hk, uppladdade, tmp_path)
+    namn = platta.meta[BLAD]["visibleName"]
+    platta.meta[KOPIA] = meta(namn, andrad=str(int(GAMMAL) + 1000))
+    platta.innehall[KOPIA] = platta.innehall[BLAD]
+    blad.las()
+    assert hk.poster == []
 
 
 def test_tydligt_ja_for_over_beslutet(platta, uppladdade, tmp_path):

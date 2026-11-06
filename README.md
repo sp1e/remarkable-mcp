@@ -1,27 +1,63 @@
 # remarkable-mcp
 
-Lokal MCP-server som låter din egen Claude läsa handskrivna anteckningar från en reMarkable över USB.
-Servern hämtar sidorna över SSH och ritar dem som bilder. Claude läser handskriften och kan spara texten
-lokalt på datorn, så att den går att söka i. Inget moln och inget Connect-abonnemang behövs.
+Lokal MCP-server och några kommandon för en reMarkable ansluten med USB. Din egen Claude läser handskrivna
+anteckningar och PDF:er, och kan lägga dokument på plattan eller svara med bläck. Inget moln och inget
+Connect-abonnemang behövs.
 
-Provad på Paper Pure med OS 3.29.1.0 och `rmscene` 0.8.0.
+Läsning är provad på Paper Pure med OS 3.29.1.0 och `rmscene` 0.8.0. Se [Provat på plattan](#provat-på-plattan).
 
 ## Verktyg
 
 | Verktyg | Gör |
 |---|---|
-| `remarkable_lista` | Listar anteckningsböckerna, senast ändrad först |
+| `remarkable_lista` | Listar anteckningsböcker och PDF:er, senast ändrad först |
 | `remarkable_sok` | Söker i titlar och sparad text |
-| `remarkable_sida` | Hämtar en sida som bild, plus skriven och sparad text |
-| `remarkable_nytt` | Visar skrivna sidor som saknar aktuell sparad text |
+| `remarkable_sida` | Hämtar en sida som bild i äkta färg, med PDF-sidan under, plus skriven och sparad text |
+| `remarkable_nytt` | Visar skrivna sidor som saknar aktuell sparad text, sida för sida |
 | `remarkable_spara_text` | Sparar läst text lokalt på datorn |
+| `remarkable_animera` | Skriver en sida som animerad SVG, drag för drag |
+| `remarkable_ladda_upp` | Lägger en PDF eller EPUB ur utkorgen på plattan via USB-webben |
 
-Servern kör bara läskommandon mot plattan. PDF:er och e-böcker hoppas över.
+## Kommandon
+
+| Kommando | Gör |
+|---|---|
+| `remarkable-blad` | Beslutsblad och orderbok för HK-47: `skapa`, `las`, `aktiva`, `order`, `order-klar <sida>` |
+| `remarkable-ritplatta` | Gör pennan till en Windows-penna med tryck och lutning. `--liggande` för liggande platta |
+| `remarkable-riddle` | Du skriver i boken `Riddle`, och Claude svarar med bläck på sidan. `kalibrera` mäter pennans axlar |
+
+## Så skriver projektet till plattan
+
+Servern och `Platta` kör bara läskommandon. Två vägar skriver, och ingen av dem rör `xochitl`-filerna direkt:
+
+- **USB-webben** tar emot PDF och EPUB. Slå på den under Settings > Storage > USB web interface.
+  MCP-verktyget laddar bara upp filer ur `<REMARKABLE_DATA>\utkorg`.
+- **Pennhändelser** skrivs till `/dev/input/event2`. Plattans app ritar och sparar dem som vanliga streck.
+
+## Riddle
+
+1. Skapa en anteckningsbok som heter `Riddle` och öppna den.
+2. Kör `remarkable-riddle kalibrera` och stäng boken när märkena syns, så att plattan sparar sidan.
+3. Kör `remarkable-riddle`, öppna boken, skriv och lyft pennan ur räckhåll.
+
+Efter 6 sekunders tystnad får din lokala Claude en bild av strecken, utan verktyg, MCP-servrar, instruktioner
+och minne, i en tom mapp. Svaret skrivs under det du skrev.
+
+- Skriptet frågar var 2:a sekund vilken bok som är öppen. Streck räknas först när `Riddle` syns öppen, och du
+  tappar dem om du byter bok. Går det inte att avgöra händer ingenting.
+- Skriptet kontrollerar boken igen före Claude och före skrivningen.
+- Claude måste vara inloggad på det privata kontot, som `claude auth status` visar. Domänen står i
+  `PRIVAT_DOMAN` i `riddle.py`.
+- Ett finger på skärmen eller en riktig penna nära ytan avbryter, och sudd tar bort frågan. Skriver du vidare
+  medan Claude tänker väntar svaret in dig.
+- Utan kalibrering eller utan plats på sidan blir svaret en PDF via USB-webben.
+- En trasig `penna.json` stoppar skriptet, så att pennan aldrig ritar på fel plats.
 
 ## Krav
 
 - Utvecklarläge på plattan och en SSH-nyckel installerad för `root`.
 - Python 3.12 eller nyare och [uv](https://docs.astral.sh/uv/).
+- Windows för `remarkable-ritplatta`. Kommandot `claude` på PATH för `remarkable-riddle`.
 
 ## Installera
 
@@ -37,16 +73,29 @@ claude mcp add --scope user remarkable --env REMARKABLE_SPARRADE_MAPPAR="Jobb" -
 
 | Miljövariabel | Betydelse | Standard |
 |---|---|---|
-| `REMARKABLE_SPARRADE_MAPPAR` | Kommaseparerade mappar som servern aldrig öppnar, eller `-` för ingen spärr. Hittas en mapp inte på plattan nekas alla anrop. | Krävs |
+| `REMARKABLE_SPARRADE_MAPPAR` | Kommaseparerade mappar som aldrig öppnas, eller `-` för ingen spärr. Hittas en mapp inte på plattan nekas alla anrop. | Krävs |
 | `REMARKABLE_VARD` | Plattans adress | `10.11.99.1` |
 | `REMARKABLE_SSH_NYCKEL` | Privat nyckel | `~/.ssh/remarkable_ed25519` |
-| `REMARKABLE_DATA` | Mapp för sparad text | `%LOCALAPPDATA%\remarkable-mcp` |
+| `REMARKABLE_DATA` | Mapp för sparad text, cache, kalibrering och utkorg | `~/.remarkable-mcp` |
 
 ## Begränsningar
 
-- Sidorna ritas i gråskala utan mallar som rader och rutor.
+- Sidorna ritas utan mallar som rader och rutor.
 - Lager ankrade i skriven text placeras ungefärligt i höjdled.
-- `remarkable_nytt` följer ändringar per dokument, så en ändrad sida flaggar hela dokumentet.
+- EPUB läses inte.
+- Lutning är det som avslöjar en riktig penna under Riddles skrivning. Ger pennan ingen lutning blandas strecken.
+
+## Provat på plattan
+
+Allt har enhetstester mot testdubbletter. Det här är ännu inte provat på en riktig platta:
+
+- `redir`, `.content`-fälten för PDF och PDF-skalan mot plattans tumnaglar
+- `stat -c` med `find -exec` och `dd` med `ibs` och `obs` i BusyBox
+- Vilket dokument appen har öppet: `oppet_dokument` läser `/proc/<pid>/fd`. Ger den inget svarar Riddle aldrig.
+- Om en riktig penna alltid ger lutningshändelser
+- Pennans axlar, injektion av drag och USB-webben
+
+`remarkable-ritplatta` har klarat ett svävprov i Windows utan klick, men inte en riktig penna.
 
 ## Tester
 

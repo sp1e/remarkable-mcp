@@ -9,9 +9,11 @@ import io
 import json
 import logging
 import os
+import re
 import tempfile
 import urllib.error
 import urllib.request
+from collections import Counter
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from math import dist
@@ -25,9 +27,10 @@ from remarkable_mcp.tjanst import Anteckningar
 
 DPI = 226
 MARGINAL = 70
-TOPP = 190
-RADHOJD = 320
-RADER_PER_SIDA = 5
+TOPP = 170
+RADHOJD = 420
+RADER_PER_SIDA = 4
+ORDER_RADER = 3
 MIN_BLACK = 25.0
 SPILL = 30
 VILA_S = 120
@@ -35,6 +38,7 @@ MAX_ALDER = timedelta(days=7)
 VANTANDE = {"ny", "tolka"}
 TYPSNITT = ("segoeui.ttf", "arial.ttf")
 HK47 = "http://127.0.0.1:4747"
+GILTIGT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 Ruta = tuple[int, int, int, int]
 
 logg = logging.getLogger(__name__)
@@ -100,9 +104,9 @@ def _radbryt(rita: ImageDraw.ImageDraw, text: str, typsnitt, bredd: int, max_rad
 
 def _rutor(y: int) -> dict[str, Ruta]:
     return {"yta": (MARGINAL, y, BREDD - MARGINAL, y + RADHOJD - 20),
-            "ja": (MARGINAL, y + 150, MARGINAL + 120, y + 270),
-            "nej": (MARGINAL + 230, y + 150, MARGINAL + 350, y + 270),
-            "fritext": (MARGINAL + 490, y + 150, BREDD - MARGINAL, y + 280)}
+            "ja": (MARGINAL, y + 250, MARGINAL + 120, y + 370),
+            "nej": (MARGINAL + 230, y + 250, MARGINAL + 350, y + 370),
+            "fritext": (MARGINAL + 490, y + 250, BREDD - MARGINAL, y + 380)}
 
 
 def _rita_rad(rita: ImageDraw.ImageDraw, forslag: dict, rutor: dict[str, Ruta]) -> None:
@@ -112,12 +116,21 @@ def _rita_rad(rita: ImageDraw.ImageDraw, forslag: dict, rutor: dict[str, Ruta]) 
         rita.text((x, y + nr * 46), rad, font=rubrik, fill=0)
     motivering = _radbryt(rita, str(forslag.get("motivering") or ""), liten, BREDD - 2 * MARGINAL, 1)
     rita.text((x, y + 102), motivering[0], font=liten, fill=90)
+    order = _radbryt(rita, str(forslag.get("order") or ""), liten, BREDD - 2 * MARGINAL, ORDER_RADER)
+    for nr, rad in enumerate(order):
+        rita.text((x, y + 142 + nr * 34), rad, font=liten, fill=0)
     for namn, etikett in (("ja", "Ja"), ("nej", "Nej")):
         ruta = rutor[namn]
         rita.rectangle(ruta, outline=0, width=4)
         rita.text((ruta[2] + 16, ruta[1] + 36), etikett, font=rubrik, fill=0)
     rita.rectangle(rutor["fritext"], outline=120, width=2)
     rita.text((rutor["fritext"][0] + 12, rutor["fritext"][1] + 6), "Eget svar", font=liten, fill=150)
+
+
+def far_sta_pa_blad(forslag: dict) -> bool:
+    """Handskrivna förslag avgörs i kommandovyn. Id:t blir ett filnamn, så det måste vara ofarligt."""
+    id_ = forslag.get("id")
+    return not forslag.get("handskrift") and isinstance(id_, str) and GILTIGT_ID.fullmatch(id_) is not None
 
 
 def bygg_blad(forslag: list[dict]) -> tuple[bytes, list[dict]]:
@@ -199,7 +212,8 @@ class Beslutsblad:
         rapport = lage.get("rapport") or {}
         besvarade = lage.get("beslut") or {}
         pa_blad = {f.get("id") for f in self.aktiva()}
-        forslag = [f for f in rapport.get("forslag") or [] if f.get("id") not in besvarade and f.get("id") not in pa_blad]
+        forslag = [f for f in rapport.get("forslag") or []
+                   if far_sta_pa_blad(f) and f["id"] not in besvarade and f["id"] not in pa_blad]
         if not forslag:
             return {"namn": None, "forslag": []}
         namn = bladets_namn(self._klocka())
@@ -216,7 +230,9 @@ class Beslutsblad:
         aktiva = self._aktiva_blad() if self._mapp.is_dir() else []
         if not aktiva:
             return ut
-        dokument = {r["namn"]: r for r in self._tjanst.lista()}
+        lista = self._tjanst.lista()
+        antal = Counter(r["namn"] for r in lista)
+        dokument = {r["namn"]: r for r in lista if antal[r["namn"]] == 1}
         grans_ms = (self._klocka().timestamp() - VILA_S) * 1000
         for fil, blad in aktiva:
             rad = dokument.get(blad["namn"]) if any(r["status"] == "ny" for r in blad["rader"]) else None
@@ -234,6 +250,12 @@ class Beslutsblad:
                 self._hantera(rad, svar, dokument_id, ut)
                 self._spara(fil, blad)
 
+    def _ordern_galler(self, forslag: dict) -> bool:
+        """Ett ja gäller ordern som stod på bladet, och rapporten kan ha bytts sedan dess."""
+        aktuella = (self._hk.lage().get("rapport") or {}).get("forslag") or []
+        nu = next((f for f in aktuella if f.get("id") == forslag["id"]), None)
+        return nu is not None and all(nu.get(falt) == forslag.get(falt) for falt in ("order", "session"))
+
     def _hantera(self, rad: dict, svar: str, dokument_id: str, ut: dict[str, list]) -> None:
         forslag = rad["forslag"]
         bas = {"forslag": forslag["id"], "rubrik": forslag.get("rubrik")}
@@ -242,6 +264,10 @@ class Beslutsblad:
             bild = self._mapp / f"{forslag['id']}.png"
             bild.write_bytes(self._tjanst.sida(dokument_id, rad["sida"]).bild.png)
             ut["att_tolka"].append({**bas, "sida": rad["sida"], "bild": str(bild)})
+            return
+        if svar == "ja" and not self._ordern_galler(forslag):
+            rad["status"] = "kunde_inte"
+            ut["kunde_inte"].append({**bas, "orsak": "Ordern har ändrats sedan bladet skrevs."})
             return
         val = "godkand" if svar == "ja" else "avslagen"
         try:

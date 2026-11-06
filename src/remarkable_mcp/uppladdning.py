@@ -44,6 +44,17 @@ def _kontrollera(fil: Path) -> str:
     return typ
 
 
+def i_utkorgen(sokvag: str, utkorg: Path) -> Path:
+    """Filen i utkorgen. Nätverkssökvägar avvisas innan filsystemet rörs, så att inget mejlar iväg inloggningen."""
+    if sokvag.replace("/", "\\").startswith("\\\\"):
+        raise Avvisad("Nätverkssökvägar går inte att ladda upp.")
+    rot = Path(utkorg).resolve()
+    fil = (rot / sokvag).resolve()
+    if fil == rot or not fil.is_relative_to(rot):
+        raise Avvisad(f"Filen måste ligga i utkorgen: {rot}")
+    return fil
+
+
 def ladda_upp(fil: Path, vard: str = "10.11.99.1", tidsgrans: float = TIDSGRANS_S) -> None:
     """Listar rotmappen först: plattan lägger filen i den mapp som listades senast."""
     fil = Path(fil)

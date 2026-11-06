@@ -1,7 +1,8 @@
 """Riddle: du skriver i boken Riddle, lyfter pennan, och din lokala Claude svarar med bläck på sidan.
 
-Skriptet lyssnar på pennan över hela plattan, men bara streck skrivna medan boken Riddle är öppen
-lämnar datorn. Claude får en bild av strecken, inga verktyg och inga andra kopplingar.
+Skriptet hör pennan över hela plattan, men sparar bara streck som börjar medan boken Riddle är öppen,
+och kastar dem om någon annan bok öppnas. Claude får en bild av strecken, inga verktyg och inga andra
+kopplingar, och kör utan användarens instruktioner och minne.
 Svaret skrivs som pennhändelser, så plattans egen app ritar och sparar det.
 """
 from __future__ import annotations
@@ -19,7 +20,7 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager
 from datetime import datetime
 from functools import partial
@@ -29,8 +30,9 @@ from typing import Protocol
 from PIL import Image, ImageDraw
 
 from remarkable_mcp.handstil import RADHOJD, drag_for_text
-from remarkable_mcp.penna import (ENHET_BERORING, ENHET_PENNA, Kalibrering, Penntolk, Pennlage, Pennskrivare,
-                                  drag_som_paket, kalibrering_ur_par, las_kalibrering, spara_kalibrering, strom)
+from remarkable_mcp.penna import (ENHET_BERORING, ENHET_PENNA, Kalibrering, Lutningsvakt, Penntolk, Pennlage,
+                                  Pennskrivare, drag_som_paket, kalibrering_ur_par, las_kalibrering,
+                                  spara_kalibrering, strom)
 from remarkable_mcp.platta import Platta, PlattanSvararInte
 from remarkable_mcp.rendering import BREDD, HOJD
 from remarkable_mcp.server import bygg_tjanst, datamapp, ssh_nyckel, vard
@@ -39,6 +41,7 @@ from remarkable_mcp.uppladdning import Avvisad, ladda_upp
 
 BOK = "Riddle"
 PAUS_S = 6.0
+BEVAKA_S = 2.0
 BERORING_MARGINAL_S = 1.5
 EKO_S = 1.0
 MARGINAL = 100.0
@@ -79,6 +82,8 @@ class Vakt:
 
     def __init__(self):
         self._drag: list[PennDrag] = []
+        self._bok_oppen = False
+        self._samlar = False
         self._nere = False
         self._nara = False
         self._lyft: float | None = None
@@ -87,25 +92,37 @@ class Vakt:
 
     def penna(self, lage: Pennlage, nu: float) -> None:
         if lage.nere and lage.sudd:
-            self._drag.clear()
-        elif lage.nere:
-            if not self._nere:
-                self._drag.append([])
-            if self._drag and (not self._drag[-1] or self._drag[-1][-1] != (lage.x, lage.y)):
-                self._drag[-1].append((lage.x, lage.y))
-        elif self._nere:
+            self._rensa()
+        elif lage.nere and not self._nere and self._bok_oppen:
+            self._drag.append([(lage.x, lage.y)])
+            self._samlar = True
+        elif lage.nere and self._samlar and self._drag[-1][-1] != (lage.x, lage.y):
+            self._drag[-1].append((lage.x, lage.y))
+        elif not lage.nere and self._nere:
             self._lyft = nu
+            self._samlar = False
         self._nere = lage.nere
         nara = lage.narvaro or lage.sudd
         if self._nara and not nara:
             self._borta = nu
         self._nara = nara
 
+    def _rensa(self) -> None:
+        self._drag.clear()
+        self._samlar = False
+
+    def bok(self, oppen: bool) -> None:
+        """Strecken följer boken. Lämnar du den försvinner de, så att spärrade böcker aldrig blir en fråga."""
+        if not oppen:
+            self._rensa()
+            self.botten = 0.0
+        self._bok_oppen = oppen
+
     def beroring(self, nu: float) -> None:
         """Ett finger på skärmen betyder sidbyte eller meny. Handflatan släpper strax efter strecket."""
         if self._nere or (self._lyft is not None and nu - self._lyft < BERORING_MARGINAL_S):
             return
-        self._drag.clear()
+        self._rensa()
         self.botten = 0.0
 
     def lagg_tillbaka(self, drag: list[PennDrag], nu: float) -> None:
@@ -136,22 +153,44 @@ def rita_drag(drag: list[list[tuple[float, float]]]) -> Image.Image:
     return bild
 
 
-def kontofil() -> Path:
-    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json"
+def claude_miljo(miljo: Mapping[str, str]) -> dict[str, str]:
+    """Bara användarens egen inloggning gäller, och hens instruktioner och minne stannar utanför."""
+    rensad = {namn: varde for namn, varde in miljo.items()
+              if not namn.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_")) and namn != "CLAUDE_CODE_OAUTH_TOKEN"}
+    return {**rensad, "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 
 
-def kontrollera_konto(fil: Path) -> None:
-    """Läser bara kontots domän. Riddle går aldrig via ett jobbkonto."""
+def kontrollera_konto(utdata: str) -> None:
+    """Riddle går aldrig via ett jobbkonto. Svaret kommer från claude auth status."""
     try:
-        adress = json.loads(fil.read_text(encoding="utf-8")).get("oauthAccount", {}).get("emailAddress", "")
-    except (OSError, ValueError, AttributeError) as fel:
+        konto = json.loads(utdata)
+    except ValueError as fel:
         raise FelKonto("Kan inte läsa vilket konto Claude använder.") from fel
-    if str(adress).rpartition("@")[2].casefold() != PRIVAT_DOMAN:
+    if not isinstance(konto, dict) or not konto.get("loggedIn"):
+        raise FelKonto("Claude är inte inloggad.")
+    privat = str(konto.get("email", "")).rpartition("@")[2].casefold() == PRIVAT_DOMAN
+    if not privat or konto.get("authMethod") != "claude.ai" or konto.get("apiProvider") != "firstParty":
         raise FelKonto("Claude är inte inloggad på det privata kontot.")
 
 
+def hitta_claude() -> str:
+    claude = shutil.which("claude")
+    if claude is None:
+        raise Svarsfel("Hittar inte kommandot claude.")
+    return claude
+
+
+def las_konto(claude: str) -> None:
+    try:
+        svar = subprocess.run([claude, "auth", "status"], capture_output=True, encoding="utf-8", errors="replace",
+                              env=claude_miljo(os.environ), timeout=TIDSGRANS_S)
+    except (OSError, subprocess.TimeoutExpired) as fel:
+        raise FelKonto("Kan inte läsa vilket konto Claude använder.") from fel
+    kontrollera_konto(svar.stdout)
+
+
 def claude_argv(claude: str) -> list[str]:
-    return [claude, "-p", "--verbose", "--strict-mcp-config", "--no-session-persistence",
+    return [claude, "-p", "--verbose", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands",
             "--setting-sources", "project", "--tools", "", "--model", MODELL,
             "--input-format", "stream-json", "--output-format", "stream-json", "--system-prompt", SYSTEM]
 
@@ -181,14 +220,13 @@ def _meddelande(png: bytes, historik: list[str]) -> str:
 def fraga_claude(mapp: Path) -> Callable[[bytes, list[str]], str]:
     """Kör användarens lokala Claude i en tom mapp, så att inga projektinställningar följer med."""
     def fraga(png: bytes, historik: list[str]) -> str:
-        kontrollera_konto(kontofil())
-        claude = shutil.which("claude")
-        if claude is None:
-            raise Svarsfel("Hittar inte kommandot claude.")
+        claude = hitta_claude()
+        las_konto(claude)
         mapp.mkdir(parents=True, exist_ok=True)
         try:
             svar = subprocess.run(claude_argv(claude), input=_meddelande(png, historik), capture_output=True,
-                                  encoding="utf-8", errors="replace", cwd=mapp, timeout=TIDSGRANS_S)
+                                  encoding="utf-8", errors="replace", cwd=mapp, env=claude_miljo(os.environ),
+                                  timeout=TIDSGRANS_S)
         except subprocess.TimeoutExpired as fel:
             raise Svarsfel("Claude svarade inte i tid.") from fel
         if svar.returncode != 0:
@@ -214,13 +252,13 @@ class Riddle:
         self._reserv = reserv
         self._historik: deque[str] = deque(maxlen=MINNE)
 
-    def _oppen(self) -> bool:
+    def oppen(self) -> bool:
         return self._platta.oppet_dokument() == self._bok_id
 
     def svara(self, drag: list[PennDrag], vakt: Vakt, avbryt: Callable[[], bool],
               fortsatter: Callable[[], bool] = lambda: False) -> str:
         """Svarar på en fråga. Handskrift lämnar datorn bara när boken bevisligen är öppen."""
-        if not self._oppen():
+        if not self.oppen():
             return "fel bok"
         kalibrering = self._kalibrering or Kalibrering()
         sida = [[kalibrering.fran_enhet(*p) for p in d] for d in drag]
@@ -244,7 +282,7 @@ class Riddle:
             self._reserv(drag_for_text(text, MARGINAL - BREDD / 2, MARGINAL, bredd, int((HOJD - 2 * MARGINAL) / RADHOJD)))
             return "reserv"
         svar = drag_for_text(text, MARGINAL - BREDD / 2, y, bredd, int((HOJD - MARGINAL - y) / RADHOJD))
-        if not self._oppen():
+        if not self.oppen():
             return "fel bok"
         if not self._skriv([[kalibrering.till_enhet(*p) for p in d] for d in svar], avbryt):
             return "avbrutet"
@@ -280,21 +318,33 @@ def kalibrera(streck: Callable[[], list], spela: Callable[[tuple], None], fil: P
     par = list(zip(punkter, KAL_PUNKTER))
     kalibrering = kalibrering_ur_par(par)
     x, y = kalibrering.till_enhet(*punkter[3])
-    if abs(x - KAL_PUNKTER[3][0]) > KAL_TOLERANS or abs(y - KAL_PUNKTER[3][1]) > KAL_TOLERANS:
+    avvikelse = max(abs(x - KAL_PUNKTER[3][0]), abs(y - KAL_PUNKTER[3][1]))
+    if avvikelse > KAL_TOLERANS or not kalibrering.rimlig():
         raise KalibreringMisslyckades("Märkena stämmer inte med varandra. Rita på en tom sida och försök igen.")
     spara_kalibrering(fil, kalibrering)
     return kalibrering
 
 
-def _mata_kon(block: Iterator[bytes], namn: str, koa: queue.Queue, signal: threading.Event | None) -> None:
+def _mata_kon(block: Iterator[bytes], namn: str, koa: queue.Queue, vid_data: Callable[[bytes], None]) -> None:
     try:
         for data in block:
-            if signal is not None:
-                signal.set()
+            vid_data(data)
             koa.put((namn, data))
     except OSError as fel:
         logg.warning("Strömmen %s bröts: %s", namn, fel)
     koa.put(("slut", b""))
+
+
+def _bevaka_bok(oppen: Callable[[], bool], koa: queue.Queue) -> None:
+    """Vet skriptet inte vilken bok som är öppen räknas det som fel bok."""
+    while True:
+        try:
+            svar = oppen()
+        except (PlattanSvararInte, OSError) as fel:
+            logg.info("Kunde inte läsa öppen bok: %s", fel)
+            svar = False
+        koa.put(("bok", b"1" if svar else b""))
+        time.sleep(BEVAKA_S)
 
 
 def _hantera(handelse: tuple[str, bytes], tolk: Penntolk, vakt: Vakt, nu: float) -> bool:
@@ -304,6 +354,8 @@ def _hantera(handelse: tuple[str, bytes], tolk: Penntolk, vakt: Vakt, nu: float)
             vakt.penna(lage, nu)
     elif namn == "beroring":
         vakt.beroring(nu)
+    elif namn == "bok":
+        vakt.bok(bool(data))
     return namn != "slut"
 
 
@@ -317,14 +369,22 @@ def _tom_kon(koa: queue.Queue, tolk: Penntolk, vakt: Vakt) -> bool:
             namn, data = koa.get_nowait()
         except queue.Empty:
             return vid_liv
-        vid_liv &= _hantera((namn, data), tolk, vakt if namn == "beroring" else tom, time.monotonic())
+        vid_liv &= _hantera((namn, data), tolk, tom if namn == "penna" else vakt, time.monotonic())
 
 
 def lyssna(riddle: Riddle, adress: str, nyckel: str) -> int:
     koa: queue.Queue = queue.Queue()
     avbrott, penna_rord = threading.Event(), threading.Event()
-    for enhet, namn, signal in ((ENHET_PENNA, "penna", penna_rord), (ENHET_BERORING, "beroring", avbrott)):
-        threading.Thread(target=_mata_kon, args=(strom(adress, nyckel, enhet), namn, koa, signal), daemon=True).start()
+    lutning = Lutningsvakt()
+
+    def vid_penna(data: bytes) -> None:
+        penna_rord.set()
+        if lutning.mata(data):
+            avbrott.set()
+
+    for enhet, namn, vid_data in ((ENHET_PENNA, "penna", vid_penna), (ENHET_BERORING, "beroring", lambda _: avbrott.set())):
+        threading.Thread(target=_mata_kon, args=(strom(adress, nyckel, enhet), namn, koa, vid_data), daemon=True).start()
+    threading.Thread(target=_bevaka_bok, args=(riddle.oppen, koa), daemon=True).start()
     tolk, vakt = Penntolk(), Vakt()
     while True:
         try:
@@ -341,7 +401,7 @@ def lyssna(riddle: Riddle, adress: str, nyckel: str) -> int:
             try:
                 status = riddle.svara(drag, vakt, avbrott.is_set, penna_rord.is_set)
                 print(f"Svar: {status}", flush=True)
-            except (Svarsfel, FelKonto, Avvisad, PlattanSvararInte, OSError) as fel:
+            except (Svarsfel, FelKonto, Avvisad, PlattanSvararInte, OSError, ValueError) as fel:
                 print(f"Inget svar: {fel}", file=sys.stderr)
             if status == "fortsätter":
                 vakt.lagg_tillbaka(drag, time.monotonic())
@@ -364,11 +424,12 @@ def reserv_som_pdf(mapp: Path, lagg_pa_plattan: Callable[[Path], None]) -> Calla
     return reserv
 
 
-def _bokens_id(miljo) -> str:
-    bok = next((d for d in bygg_tjanst(miljo).lista() if d["namn"] == BOK), None)
-    if bok is None:
-        raise Nekad(f"Hittar ingen bok som heter {BOK} på plattan.")
-    return bok["id"]
+def valj_bok(lista: list[dict]) -> str:
+    """Två böcker med samma namn nekas, så att en ny bok aldrig tar över rollen."""
+    traffar = [d["id"] for d in lista if d["namn"] == BOK]
+    if len(traffar) != 1:
+        raise Nekad(f"Det ska finnas exakt en bok som heter {BOK} på plattan.")
+    return traffar[0]
 
 
 def main() -> int:
@@ -383,18 +444,18 @@ def main() -> int:
     fil = data / "penna.json"
     skrivare = partial(Pennskrivare, adress, nyckel)
     try:
-        bok_id = _bokens_id(miljo)
+        bok_id = valj_bok(bygg_tjanst(miljo).lista())
         if argument.kommando == "kalibrera":
             with skrivare() as penna:
                 kalibrera(lambda: bygg_tjanst(miljo).streck(bok_id, 1), partial(_rita_marken, penna), fil)
             print(f"Kalibreringen är sparad i {fil}.")
             return 0
-        kontrollera_konto(kontofil())
+        las_konto(hitta_claude())
         kalibrering = las_kalibrering(fil)
         riddle = Riddle(Platta.over_ssh(adress, nyckel), bok_id, kalibrering, fraga_claude(data / "riddle" / "tom"),
                         skriv_med_pennan(skrivare) if kalibrering else None,
                         reserv_som_pdf(data / "riddle", ladda_upp))
-    except (Nekad, FelKonto, KalibreringMisslyckades, PlattanSvararInte) as fel:
+    except (Nekad, FelKonto, Svarsfel, KalibreringMisslyckades, PlattanSvararInte, ValueError) as fel:
         print(fel, file=sys.stderr)
         return 1
     print(f"Riddle lyssnar. Öppna boken {BOK}, skriv och lyft pennan. Avsluta med Ctrl+C.", flush=True)
