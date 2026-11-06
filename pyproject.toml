@@ -8,6 +8,7 @@ dependencies = [
     "rmscene>=0.8,<0.9",
     "pillow>=11",
     "pypdfium2>=5.15.0",
+    "hershey-fonts>=2.1.0",
 ]
 
 [project.scripts]
