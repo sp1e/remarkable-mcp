@@ -14,7 +14,7 @@ from remarkable_mcp.tjanst import Anteckningar
 
 @pytest.fixture
 def server(tmp_path):
-    return bygg_server(Anteckningar(FalskPlatta(), Textlager(tmp_path / "t.json"), {"Jobb"}))
+    return bygg_server(Anteckningar(FalskPlatta(), Textlager(tmp_path / "t.json"), {"Jobb"}, tmp_path))
 
 
 def anropa(server, namn, **argument):
@@ -25,7 +25,7 @@ def anropa(server, namn, **argument):
 def test_verktygslistan(server):
     verktyg = {t.name: t for t in asyncio.run(server.list_tools())}
     assert set(verktyg) == {"remarkable_lista", "remarkable_sok", "remarkable_sida",
-                            "remarkable_nytt", "remarkable_spara_text"}
+                            "remarkable_nytt", "remarkable_spara_text", "remarkable_animera"}
     for namn in ("remarkable_lista", "remarkable_sok", "remarkable_sida", "remarkable_nytt"):
         assert verktyg[namn].annotations.readOnlyHint is True
 
@@ -52,7 +52,7 @@ def test_oforutsett_fel_visar_ingen_intern_detalj(tmp_path):
     class Trasig(FalskPlatta):
         def metadata(self):
             raise RuntimeError("C:/hemlig/sökväg")
-    server = bygg_server(Anteckningar(Trasig(), Textlager(tmp_path / "t.json"), set()))
+    server = bygg_server(Anteckningar(Trasig(), Textlager(tmp_path / "t.json"), set(), tmp_path))
     with pytest.raises(ToolError) as fel:
         anropa(server, "remarkable_lista")
     assert "hemlig" not in str(fel.value)
@@ -86,3 +86,8 @@ def test_spara_text_markeras_som_overskrivande(server):
 
 def test_spärrval_delas_på_komma():
     assert las_sparrade({"REMARKABLE_SPARRADE_MAPPAR": "Jobb, Klubben ,"}) == {"Jobb", "Klubben"}
+
+
+def test_animera_ger_sokvag(server):
+    delar = anropa(server, "remarkable_animera", dokument_id=FRI, sida=1)
+    assert delar[0].text.endswith(".svg")

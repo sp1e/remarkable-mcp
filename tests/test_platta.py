@@ -87,8 +87,8 @@ def test_sida_hamtar_ratt_fil():
 
 
 def test_skrivna_sidor_tolkar_filistan_och_ignorerar_annat():
-    fake = Fake(f"./{DOK}/{SIDA}.rm\n./{DOK}/ond.rm\n./konstig.rm\n".encode())
-    assert Platta(fake).skrivna_sidor([DOK]) == {(DOK, SIDA)}
+    fake = Fake(f"./{DOK}/{SIDA}.rm 123 456\n./{DOK}/ond.rm 1 2\n./konstig.rm 1 2\n./{DOK}/{SIDA}.rm\n".encode())
+    assert Platta(fake).skrivna_sidor([DOK]) == {(DOK, SIDA): "123-456"}
 
 
 def test_manga_dokument_delas_upp_i_flera_anrop():
@@ -106,6 +106,7 @@ def test_inga_kommandon_kan_skriva_pa_plattan():
     p.content([DOK])
     p.sida(DOK, SIDA)
     p.skrivna_sidor([DOK])
+    p.pdf(DOK)
     for k in fake.kommandon:
         for ord_ in (" rm ", ">", "mount", "mv ", "cp ", "sed ", "chmod", "tee", " of="):
             assert ord_ not in k

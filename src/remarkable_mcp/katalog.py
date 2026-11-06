@@ -96,6 +96,18 @@ def _varde(sida: dict, falt: str) -> object:
     return post.get("value") if isinstance(post, dict) else None
 
 
+def pdf_sida(content: dict, sida_id: str) -> int | None:
+    """Sidans plats i PDF-filen. None för anteckningssidor som lagts in på plattan."""
+    c_pages = content.get("cPages")
+    c_sidor = c_pages.get("pages") if isinstance(c_pages, dict) else None
+    if isinstance(c_sidor, list):
+        post = next((s for s in c_sidor if isinstance(s, dict) and s.get("id") == sida_id), None)
+        index = _varde(post, "redir") if post else None
+        return index if isinstance(index, int) and index >= 0 else None
+    gamla = content.get("pages")
+    return gamla.index(sida_id) if isinstance(gamla, list) and sida_id in gamla else None
+
+
 def sidor_i_ordning(content: dict) -> list[str]:
     """Sid-id:n i läsordning. Plattan sorterar på idx, inte på listans ordning."""
     c_pages = content.get("cPages")

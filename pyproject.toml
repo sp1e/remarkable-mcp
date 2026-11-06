@@ -3,7 +3,12 @@ name = "remarkable-mcp"
 version = "0.1.0"
 description = "Lokal, skrivskyddad MCP-server som låter Claude läsa handskrivna anteckningar från en reMarkable över USB"
 requires-python = ">=3.12"
-dependencies = ["mcp>=1.9,<2", "rmscene>=0.8,<0.9", "pillow>=11"]
+dependencies = [
+    "mcp>=1.9,<2",
+    "rmscene>=0.8,<0.9",
+    "pillow>=11",
+    "pypdfium2>=5.15.0",
+]
 
 [project.scripts]
 remarkable-mcp = "remarkable_mcp.server:main"

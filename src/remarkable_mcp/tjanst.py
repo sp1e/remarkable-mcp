@@ -2,14 +2,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
-from remarkable_mcp.katalog import Dokument, Katalog, bygg_katalog, saknade_sparrar, sidor_i_ordning
+from PIL import Image
+
+from remarkable_mcp.animering import animerad_svg
+from remarkable_mcp.katalog import Dokument, Katalog, bygg_katalog, pdf_sida, saknade_sparrar, sidor_i_ordning
 from remarkable_mcp.lager import Textlager
+from remarkable_mcp.pdfsidor import pdfsida
 from remarkable_mcp.platta import Platta
-from remarkable_mcp.rendering import Sidbild, rendera
+from remarkable_mcp.rendering import OlasbarSida, Sidbild, las_streck, rendera
 
 MAX_TEXT = 200_000
 UTDRAG = 80
+FILTYPER = {"notebook", "pdf"}
 
 
 class Nekad(Exception):
@@ -31,10 +37,11 @@ def _utdrag(text: str, position: int, langd: int) -> str:
 
 
 class Anteckningar:
-    def __init__(self, platta: Platta, lager: Textlager, sparrade_mappar: set[str]):
+    def __init__(self, platta: Platta, lager: Textlager, sparrade_mappar: set[str], data: Path):
         self._platta = platta
         self._lager = lager
         self._sparrade = sparrade_mappar
+        self._data = Path(data)
 
     def _katalog(self) -> Katalog:
         metadata = self._platta.metadata()
@@ -45,20 +52,39 @@ class Anteckningar:
         return bygg_katalog(metadata, self._sparrade)
 
     def _anteckningsbocker(self) -> list[tuple[Dokument, list[str]]]:
-        """Tillåtna anteckningsböcker. Spärrade dokuments innehåll hämtas aldrig."""
+        """Tillåtna anteckningsböcker och PDF:er. Spärrade dokuments innehåll hämtas aldrig."""
         tillatna = self._katalog().dokument()
         content = self._platta.content(d.id for d in tillatna)
         return [(d, sidor_i_ordning(content[d.id])) for d in tillatna
-                if content.get(d.id, {}).get("fileType") == "notebook"]
+                if content.get(d.id, {}).get("fileType") in FILTYPER]
 
-    def _bok(self, dokument_id: str) -> tuple[Dokument, list[str]]:
+    def _bok(self, dokument_id: str) -> tuple[Dokument, list[str], dict]:
         dokument = self._katalog().hamta(dokument_id)
         if dokument is None:
             raise Nekad("Dokumentet finns inte eller är spärrat.")
         content = self._platta.content([dokument_id]).get(dokument_id, {})
-        if content.get("fileType") != "notebook":
-            raise Nekad("Bara anteckningsböcker går att läsa.")
-        return dokument, sidor_i_ordning(content)
+        if content.get("fileType") not in FILTYPER:
+            raise Nekad("Bara anteckningsböcker och PDF:er går att läsa.")
+        return dokument, sidor_i_ordning(content), content
+
+    def _stampel(self, dokument_id: str, sida_id: str) -> str | None:
+        return self._platta.skrivna_sidor([dokument_id]).get((dokument_id, sida_id))
+
+    def _pdf(self, dokument_id: str) -> bytes:
+        """PDF-filen ändras aldrig på plattan, så den hämtas en gång."""
+        fil = self._data / "pdf" / f"{dokument_id}.pdf"
+        if fil.exists():
+            return fil.read_bytes()
+        data = self._platta.pdf(dokument_id)
+        if not data:
+            raise OlasbarSida("PDF-filen saknas på plattan.")
+        fil.parent.mkdir(parents=True, exist_ok=True)
+        fil.write_bytes(data)
+        return data
+
+    def _bakgrund(self, dokument_id: str, content: dict, sida_id: str) -> Image.Image | None:
+        index = pdf_sida(content, sida_id) if content.get("fileType") == "pdf" else None
+        return None if index is None else pdfsida(self._pdf(dokument_id), index)
 
     @staticmethod
     def _sida_id(sidor: list[str], nummer: int) -> str:
@@ -71,19 +97,33 @@ class Anteckningar:
                 for d, s in self._anteckningsbocker()]
 
     def sida(self, dokument_id: str, nummer: int) -> Sida:
-        dokument, sidor = self._bok(dokument_id)
+        dokument, sidor, content = self._bok(dokument_id)
         sida_id = self._sida_id(sidor, nummer)
-        bild = rendera(self._platta.sida(dokument_id, sida_id))
+        bild = rendera(self._platta.sida(dokument_id, sida_id), self._bakgrund(dokument_id, content, sida_id))
         sparad = self._lager.alla().get(dokument_id, {}).get(sida_id, {}).get("text")
-        if bild.tom and sparad is None:
-            self._lager.spara(dokument_id, sida_id, "", dokument.andrad)
+        stampel = self._stampel(dokument_id, sida_id)
+        if bild.tom and sparad is None and stampel:
+            self._lager.spara(dokument_id, sida_id, "", stampel)
         return Sida(dokument, nummer, len(sidor), bild, sparad)
+
+    def animera(self, dokument_id: str, nummer: int, sekunder: float) -> Path:
+        """Skriver sidan som animerad SVG i datamappen och ger filens sökväg."""
+        _, sidor, _ = self._bok(dokument_id)
+        sida_id = self._sida_id(sidor, nummer)
+        _, streck = las_streck(self._platta.sida(dokument_id, sida_id))
+        if not streck:
+            raise Nekad("Sidan har inga streck att animera.")
+        fil = self._data / "animationer" / f"{dokument_id}_{nummer}.svg"
+        fil.parent.mkdir(parents=True, exist_ok=True)
+        fil.write_text(animerad_svg(streck, sekunder), encoding="utf-8")
+        return fil
 
     def spara_text(self, dokument_id: str, nummer: int, text: str) -> None:
         if len(text) > MAX_TEXT:
             raise Nekad("Texten är för lång.")
-        dokument, sidor = self._bok(dokument_id)
-        self._lager.spara(dokument_id, self._sida_id(sidor, nummer), text, dokument.andrad)
+        _, sidor, _ = self._bok(dokument_id)
+        sida_id = self._sida_id(sidor, nummer)
+        self._lager.spara(dokument_id, sida_id, text, self._stampel(dokument_id, sida_id) or "")
 
     def sok(self, fraga: str) -> list[dict]:
         nal = fraga.strip().casefold()
@@ -112,7 +152,7 @@ class Anteckningar:
             sparade = texter.get(dokument.id, {})
             kvar = [nummer for nummer, sida_id in enumerate(sidor, start=1)
                     if (dokument.id, sida_id) in skrivna
-                    and sparade.get(sida_id, {}).get("version") != dokument.andrad]
+                    and sparade.get(sida_id, {}).get("version") != skrivna[(dokument.id, sida_id)]]
             if kvar:
                 ut.append({"id": dokument.id, "namn": dokument.namn, "mapp": dokument.mapp,
                            "andrad": dokument.andrad, "sidor_att_lasa": kvar})

@@ -14,14 +14,15 @@ import tarfile
 from collections.abc import Callable, Iterable
 
 MAPP = "/home/root/.local/share/remarkable/xochitl"
-TIDSGRANS_S = 30
+TIDSGRANS_S = 120
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 FILNAMN = re.compile(rf"(?:\./)?({UUID.pattern})\.(metadata|content)")
-SIDFIL = re.compile(rf"\./({UUID.pattern})/({UUID.pattern})\.rm")
+SIDFIL = re.compile(rf"\./({UUID.pattern})/({UUID.pattern})\.rm (\d+) (\d+)")
 MAX_FILER_PER_ANROP = 200
 MAX_FILSTORLEK = 16 * 1024 * 1024
 BLOCK = 1024 * 1024
 MAX_SIDFIL = 32 * BLOCK
+MAX_PDF = 128 * BLOCK
 
 logg = logging.getLogger(__name__)
 
@@ -90,16 +91,24 @@ class Platta:
             raise PlattanSvararInte("Sidan är för stor för att hämtas.")
         return data
 
-    def skrivna_sidor(self, dokument_ids: Iterable[str]) -> set[tuple[str, str]]:
-        """(dokument_id, sida_id) för varje sida med en .rm-fil i de angivna dokumenten."""
+    def pdf(self, dokument_id: str) -> bytes:
+        """Dokumentets PDF-fil. Tom när filen saknas."""
+        vag = f"{MAPP}/{_giltigt(dokument_id)}.pdf"
+        data = self._kor(f"if [ -f {vag} ]; then dd if={vag} bs={BLOCK} count={MAX_PDF // BLOCK + 1}; fi")
+        if len(data) > MAX_PDF:
+            raise PlattanSvararInte("PDF-filen är för stor för att hämtas.")
+        return data
+
+    def skrivna_sidor(self, dokument_ids: Iterable[str]) -> dict[tuple[str, str], str]:
+        """Stämpel (storlek-ändringstid) för varje sida med en .rm-fil i de angivna dokumenten."""
         ids = [_giltigt(i) for i in dokument_ids]
         tillatna = set(ids)
-        ut: set[tuple[str, str]] = set()
+        ut: dict[tuple[str, str], str] = {}
         for omgang in _i_omgangar(ids):
             svar = self._kor(f'cd {MAPP} || exit 1; for d in {omgang}; do if [ -d "$d" ]; then '
-                             f'find "./$d" -maxdepth 1 -name \'*.rm\'; fi; done')
+                             f'find "./$d" -maxdepth 1 -name \'*.rm\' -exec stat -c \'%n %s %Y\' {{}} +; fi; done')
             treffar = (SIDFIL.fullmatch(rad.strip()) for rad in svar.decode("utf-8", "replace").splitlines())
-            ut |= {(t[1], t[2]) for t in treffar if t and t[1] in tillatna}
+            ut |= {(t[1], t[2]): f"{t[3]}-{t[4]}" for t in treffar if t and t[1] in tillatna}
         return ut
 
     def _las_tar(self, kommando: str) -> dict[str, dict]:

@@ -1,11 +1,14 @@
 """Verktygens logik. Fångar att spärrat innehåll läcker och att sparad text tappas bort."""
+import io
 import json
 
 import pytest
+from PIL import Image
 
 from rm_fabrik import Lager, linje, rm_fil
 from remarkable_mcp.lager import Textlager
 from remarkable_mcp.platta import OgiltigtId
+from remarkable_mcp.rendering import OlasbarSida
 from remarkable_mcp.tjanst import Anteckningar, Nekad
 
 FRI = "3d4e2bd7-4998-4556-8876-b95c0d4abb2c"
@@ -13,6 +16,7 @@ ANDRA = "197bf446-464d-430e-91e0-48d680ace4b1"
 JOBB = "9938860f-7d48-4831-938d-4e41a5ed40a5"
 BOK = "39d282c0-6a8a-4c2f-a38c-510eda2e6d17"
 MAPP_JOBB = "6842d250-e2cb-4533-ace3-71a5e7bb60e4"
+PDF = "5a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d"
 S1 = "9b1ad61b-9f81-4788-a918-a03b8b4bcd5c"
 S2 = "6c76bf1f-1111-4222-8333-944455556666"
 
@@ -41,6 +45,9 @@ class FalskPlatta:
         self.sidor = {(FRI, S1): rm_fil(Lager([linje(0, 100, 100, 100)])),
                       (ANDRA, S1): rm_fil(Lager([linje(0, 100, 100, 100)])),
                       (JOBB, S1): rm_fil(Lager([linje(0, 100, 100, 100)]))}
+        self.stamplar: dict[tuple[str, str], str] = {}
+        self.pdfer: dict[str, bytes] = {}
+        self.begarda_pdf: list[str] = []
         self.begarda_content: list[str] = []
         self.begarda_sidor: list[tuple[str, str]] = []
 
@@ -58,7 +65,11 @@ class FalskPlatta:
 
     def skrivna_sidor(self, dokument_ids):
         ids = set(dokument_ids)
-        return {s for s in self.sidor if s[0] in ids}
+        return {s: self.stamplar.get(s, "1-1") for s in self.sidor if s[0] in ids}
+
+    def pdf(self, dokument_id):
+        self.begarda_pdf.append(dokument_id)
+        return self.pdfer[dokument_id]
 
 
 @pytest.fixture
@@ -72,8 +83,8 @@ def lager(tmp_path):
 
 
 @pytest.fixture
-def tjanst(platta, lager):
-    return Anteckningar(platta, lager, {"Jobb"})
+def tjanst(platta, lager, tmp_path):
+    return Anteckningar(platta, lager, {"Jobb"}, tmp_path)
 
 
 def test_lista_visar_anteckningar_nyast_forst_med_sidantal(tjanst):
@@ -165,15 +176,29 @@ def test_tom_sida_med_fil_forsvinner_ur_nytt_efter_att_den_visats(tjanst, platta
     assert "Idéer" not in [r["namn"] for r in tjanst.nytt()]
 
 
-def test_nytt_tar_upp_dokument_igen_nar_det_andrats(tjanst, platta):
+def test_nytt_tar_upp_sidan_igen_nar_den_andrats(tjanst, platta):
+    tjanst.spara_text(FRI, 1, "text")
+    platta.stamplar[(FRI, S1)] = "2-2"
+    assert "Idéer" in [r["namn"] for r in tjanst.nytt()]
+
+
+def test_andrad_sida_flaggar_inte_systersidorna(tjanst, platta):
+    platta.sidor[(FRI, S2)] = rm_fil(Lager([linje(0, 100, 100, 100)]))
+    tjanst.spara_text(FRI, 1, "ett")
+    tjanst.spara_text(FRI, 2, "tva")
+    platta.stamplar[(FRI, S2)] = "9-9"
+    assert [r["sidor_att_lasa"] for r in tjanst.nytt() if r["namn"] == "Idéer"] == [[2]]
+
+
+def test_annan_andring_i_dokumentet_flaggar_inte_sparade_sidor(tjanst, platta):
     tjanst.spara_text(FRI, 1, "text")
     platta.meta[FRI] = meta("Idéer", andrad="999")
-    assert "Idéer" in [r["namn"] for r in tjanst.nytt()]
+    assert "Idéer" not in [r["namn"] for r in tjanst.nytt()]
 
 
 def test_text_overlever_omstart(tjanst, platta, tmp_path):
     tjanst.spara_text(FRI, 1, "kvar")
-    ny = Anteckningar(platta, Textlager(tmp_path / "texter.json"), {"Jobb"})
+    ny = Anteckningar(platta, Textlager(tmp_path / "texter.json"), {"Jobb"}, tmp_path)
     assert ny.sok("kvar")[0]["sida"] == 1
 
 
@@ -199,3 +224,76 @@ def test_trasigt_lager_stoppas_i_stallet_for_att_skrivas_over(tmp_path):
     with pytest.raises(ValueError):
         Textlager(fil).alla()
     assert fil.read_text(encoding="utf-8") == "{trasig"
+
+
+def pdf_fil(farg=(120, 120, 120), storlek=(595, 842), sidor=1):
+    buf = io.BytesIO()
+    bilder = [Image.new("RGB", storlek, farg) for _ in range(sidor)]
+    bilder[0].save(buf, format="PDF", save_all=True, append_images=bilder[1:])
+    return buf.getvalue()
+
+
+def content_pdf(*sidor):
+    return {"fileType": "pdf", "cPages": {"pages": [
+        {"id": s, "idx": {"value": f"b{'abcdef'[i]}"}, "redir": {"value": r}} for i, (s, r) in enumerate(sidor)]}}
+
+
+@pytest.fixture
+def pdf_platta(platta):
+    platta.meta[PDF] = meta("Rapport", andrad="150")
+    platta.innehall[PDF] = content_pdf((S1, 1), (S2, -1))
+    platta.pdfer[PDF] = pdf_fil(sidor=2)
+    platta.sidor[(PDF, S1)] = rm_fil(Lager([linje(0, 100, 100, 100)]))
+    return platta
+
+
+def test_pdf_listas_och_flaggas_som_ny(tjanst, pdf_platta):
+    assert "Rapport" in [r["namn"] for r in tjanst.lista()]
+    assert [r["sidor_att_lasa"] for r in tjanst.nytt() if r["namn"] == "Rapport"] == [[1]]
+
+
+def test_pdf_sida_visar_bakgrund_och_penna(tjanst, pdf_platta):
+    img = Image.open(io.BytesIO(tjanst.sida(PDF, 1).bild.png)).convert("RGB")
+    assert img.getpixel((702, 500)) == (120, 120, 120)
+    assert img.getpixel((752, 100)) == (0, 0, 0)
+
+
+def test_insatt_anteckningssida_i_pdf_saknar_bakgrund(tjanst, pdf_platta):
+    assert tjanst.sida(PDF, 2).bild.tom
+    assert pdf_platta.begarda_pdf == []
+
+
+def test_pdf_hamtas_en_gang_per_dokument(tjanst, pdf_platta):
+    tjanst.sida(PDF, 1)
+    tjanst.sida(PDF, 1)
+    assert pdf_platta.begarda_pdf == [PDF]
+
+
+def test_trasig_pdf_ger_begripligt_fel(tjanst, pdf_platta):
+    pdf_platta.pdfer[PDF] = b"inte en pdf"
+    with pytest.raises(OlasbarSida):
+        tjanst.sida(PDF, 1)
+
+
+def test_sparrad_pdf_hamtas_aldrig(tjanst, platta):
+    platta.meta[PDF] = meta("Rapport", foralder=MAPP_JOBB)
+    platta.innehall[PDF] = content_pdf((S1, 0))
+    with pytest.raises(Nekad):
+        tjanst.sida(PDF, 1)
+    assert platta.begarda_pdf == []
+
+
+def test_animering_sparas_som_fil(tjanst):
+    fil = tjanst.animera(FRI, 1, 5)
+    assert fil.read_text(encoding="utf-8").startswith("<svg") and fil.suffix == ".svg"
+
+
+def test_animering_av_sparrat_dokument_nekas(tjanst, platta):
+    with pytest.raises(Nekad):
+        tjanst.animera(JOBB, 1, 5)
+    assert platta.begarda_sidor == []
+
+
+def test_tom_sida_animeras_inte(tjanst):
+    with pytest.raises(Nekad):
+        tjanst.animera(FRI, 2, 5)
