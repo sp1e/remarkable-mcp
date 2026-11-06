@@ -107,7 +107,7 @@ def test_inga_kommandon_kan_skriva_pa_plattan():
     p.sida(DOK, SIDA)
     p.skrivna_sidor([DOK])
     for k in fake.kommandon:
-        for ord_ in (" rm ", ">", "mount", "mv ", "cp ", "sed ", "chmod", "tee"):
+        for ord_ in (" rm ", ">", "mount", "mv ", "cp ", "sed ", "chmod", "tee", " of="):
             assert ord_ not in k
 
 

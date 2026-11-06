@@ -127,7 +127,8 @@ def test_json_som_inte_ar_objekt_hoppas_over(innehall):
 def test_sidfil_lasas_med_tak():
     fake = Fake(b"x")
     Platta(fake).sida(DOK, SIDA)
-    assert "head -c" in fake.kommandon[0] and "cat " not in fake.kommandon[0]
+    assert "dd if=" in fake.kommandon[0] and "bs=1048576 count=33" in fake.kommandon[0]
+    assert "head " not in fake.kommandon[0] and "cat " not in fake.kommandon[0]
 
 
 def test_ssh_ignorerar_anvandarens_sshconfig():

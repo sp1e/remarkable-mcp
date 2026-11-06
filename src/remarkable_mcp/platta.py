@@ -20,7 +20,8 @@ FILNAMN = re.compile(rf"(?:\./)?({UUID.pattern})\.(metadata|content)")
 SIDFIL = re.compile(rf"\./({UUID.pattern})/({UUID.pattern})\.rm")
 MAX_FILER_PER_ANROP = 200
 MAX_FILSTORLEK = 16 * 1024 * 1024
-MAX_SIDFIL = 32 * 1024 * 1024
+BLOCK = 1024 * 1024
+MAX_SIDFIL = 32 * BLOCK
 
 logg = logging.getLogger(__name__)
 
@@ -84,7 +85,7 @@ class Platta:
     def sida(self, dokument_id: str, sida_id: str) -> bytes:
         """Sidans .rm-fil. Tom när sidan aldrig har skrivits på."""
         vag = f"{MAPP}/{_giltigt(dokument_id)}/{_giltigt(sida_id)}.rm"
-        data = self._kor(f"if [ -f {vag} ]; then head -c {MAX_SIDFIL + 1} {vag}; fi")
+        data = self._kor(f"if [ -f {vag} ]; then dd if={vag} bs={BLOCK} count={MAX_SIDFIL // BLOCK + 1}; fi")
         if len(data) > MAX_SIDFIL:
             raise PlattanSvararInte("Sidan är för stor för att hämtas.")
         return data
