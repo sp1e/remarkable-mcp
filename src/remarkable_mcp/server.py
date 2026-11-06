@@ -120,14 +120,28 @@ def las_sparrade(miljo: Mapping[str, str]) -> set[str]:
     return sparrade
 
 
+def datamapp(miljo: Mapping[str, str]) -> Path:
+    return Path(miljo.get("REMARKABLE_DATA") or Path(miljo["LOCALAPPDATA"]) / "remarkable-mcp")
+
+
+def ssh_nyckel(miljo: Mapping[str, str]) -> str:
+    return miljo.get("REMARKABLE_SSH_NYCKEL") or str(Path.home() / ".ssh" / "remarkable_ed25519")
+
+
+def vard(miljo: Mapping[str, str]) -> str:
+    return miljo.get("REMARKABLE_VARD", "10.11.99.1")
+
+
+def bygg_tjanst(miljo: Mapping[str, str]) -> Anteckningar:
+    data = datamapp(miljo)
+    platta = Platta.over_ssh(vard(miljo), ssh_nyckel(miljo))
+    return Anteckningar(platta, Textlager(data / "texter.json"), las_sparrade(miljo), data)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.WARNING)
     logging.getLogger("rmscene").setLevel(logging.ERROR)
-    sparrade = las_sparrade(os.environ)
-    data = Path(os.environ.get("REMARKABLE_DATA") or Path(os.environ["LOCALAPPDATA"]) / "remarkable-mcp")
-    nyckel = os.environ.get("REMARKABLE_SSH_NYCKEL") or str(Path.home() / ".ssh" / "remarkable_ed25519")
-    platta = Platta.over_ssh(os.environ.get("REMARKABLE_VARD", "10.11.99.1"), nyckel)
-    bygg_server(Anteckningar(platta, Textlager(data / "texter.json"), sparrade, data)).run("stdio")
+    bygg_server(bygg_tjanst(os.environ)).run("stdio")
 
 
 if __name__ == "__main__":

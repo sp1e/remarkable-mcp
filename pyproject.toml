@@ -1,7 +1,7 @@
 [project]
 name = "remarkable-mcp"
 version = "0.1.0"
-description = "Lokal, skrivskyddad MCP-server som låter Claude läsa handskrivna anteckningar från en reMarkable över USB"
+description = "Lokal MCP-server och verktyg som låter Claude läsa handskrivna anteckningar från en reMarkable över USB"
 requires-python = ">=3.12"
 dependencies = [
     "mcp>=1.9,<2",
@@ -13,6 +13,7 @@ dependencies = [
 
 [project.scripts]
 remarkable-mcp = "remarkable_mcp.server:main"
+remarkable-blad = "remarkable_mcp.kommandon:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

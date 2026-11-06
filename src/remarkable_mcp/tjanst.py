@@ -11,7 +11,7 @@ from remarkable_mcp.katalog import Dokument, Katalog, bygg_katalog, pdf_sida, sa
 from remarkable_mcp.lager import Textlager
 from remarkable_mcp.pdfsidor import pdfsida
 from remarkable_mcp.platta import Platta
-from remarkable_mcp.rendering import OlasbarSida, Sidbild, las_streck, rendera
+from remarkable_mcp.rendering import OlasbarSida, Sidbild, Streck, las_streck, rendera
 
 MAX_TEXT = 200_000
 UTDRAG = 80
@@ -106,11 +106,14 @@ class Anteckningar:
             self._lager.spara(dokument_id, sida_id, "", stampel)
         return Sida(dokument, nummer, len(sidor), bild, sparad)
 
+    def streck(self, dokument_id: str, nummer: int) -> list[Streck]:
+        """Sidans synliga streck i skrivordning."""
+        _, sidor, _ = self._bok(dokument_id)
+        return las_streck(self._platta.sida(dokument_id, self._sida_id(sidor, nummer)))[1]
+
     def animera(self, dokument_id: str, nummer: int, sekunder: float) -> Path:
         """Skriver sidan som animerad SVG i datamappen och ger filens sökväg."""
-        _, sidor, _ = self._bok(dokument_id)
-        sida_id = self._sida_id(sidor, nummer)
-        _, streck = las_streck(self._platta.sida(dokument_id, sida_id))
+        streck = self.streck(dokument_id, nummer)
         if not streck:
             raise Nekad("Sidan har inga streck att animera.")
         fil = self._data / "animationer" / f"{dokument_id}_{nummer}.svg"
