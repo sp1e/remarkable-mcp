@@ -14,6 +14,7 @@ dependencies = [
 [project.scripts]
 remarkable-mcp = "remarkable_mcp.server:main"
 remarkable-blad = "remarkable_mcp.kommandon:main"
+remarkable-ritplatta = "remarkable_mcp.ritplatta:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

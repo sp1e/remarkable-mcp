@@ -81,6 +81,11 @@ class Kalibrering:
     def till_enhet(self, x: float, y: float) -> tuple[int, int]:
         return (round(self.xx * x + self.xy * y + self.x0), round(self.yx * x + self.yy * y + self.y0))
 
+    def fran_enhet(self, x: float, y: float) -> tuple[float, float]:
+        det = self.xx * self.yy - self.xy * self.yx
+        a, b = x - self.x0, y - self.y0
+        return ((self.yy * a - self.xy * b) / det, (self.xx * b - self.yx * a) / det)
+
 
 def _los(punkter: list[tuple[float, float]], varden: list[float]) -> tuple[float, float, float]:
     """Löser a*x + b*y + c = värde för tre punkter."""
