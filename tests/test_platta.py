@@ -1,0 +1,136 @@
+"""SSH-lagret. Fångar skrivande kommandon, injektion via id och trasiga tar-svar."""
+import io
+import json
+import subprocess
+import tarfile
+
+import pytest
+
+from remarkable_mcp.platta import OgiltigtId, Platta, PlattanSvararInte, ssh_argv
+
+DOK = "3d4e2bd7-4998-4556-8876-b95c0d4abb2c"
+SIDA = "9b1ad61b-9f81-4788-a918-a03b8b4bcd5c"
+
+
+def tar_av(filer: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as t:
+        for namn, data in filer.items():
+            info = tarfile.TarInfo(namn)
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+class Fake:
+    def __init__(self, svar=b""):
+        self.svar = svar
+        self.kommandon = []
+
+    def __call__(self, kommando):
+        self.kommandon.append(kommando)
+        return self.svar
+
+
+def test_ssh_argv_krav_nyckel_och_aldrig_interaktivt():
+    argv = ssh_argv("10.11.99.1", "C:/nyckel", "ls")
+    assert argv[0] == "ssh"
+    assert ["-i", "C:/nyckel"] == argv[argv.index("-i"):argv.index("-i") + 2]
+    assert "BatchMode=yes" in argv and "IdentitiesOnly=yes" in argv
+    assert argv[-2:] == ["root@10.11.99.1", "ls"]
+
+
+def test_metadata_tolkas_ur_tar():
+    fake = Fake(tar_av({f"{DOK}.metadata": json.dumps({"visibleName": "Å"}).encode()}))
+    assert Platta(fake).metadata() == {DOK: {"visibleName": "Å"}}
+
+
+def test_tar_med_annat_filnamn_ignoreras():
+    fake = Fake(tar_av({"../../ond.metadata": b"{}", f"{DOK}.metadata": b"{}"}))
+    assert list(Platta(fake).metadata()) == [DOK]
+
+
+def test_trasig_json_i_en_fil_stoppar_inte_resten():
+    annat = "197bf446-464d-430e-91e0-48d680ace4b1"
+    fake = Fake(tar_av({f"{annat}.metadata": b"{trasig", f"{DOK}.metadata": b"{}"}))
+    assert list(Platta(fake).metadata()) == [DOK]
+
+
+def test_content_ber_bara_om_angivna_id():
+    fake = Fake(tar_av({f"{DOK}.content": b'{"pageCount": 1}'}))
+    assert Platta(fake).content([DOK]) == {DOK: {"pageCount": 1}}
+    assert DOK in fake.kommandon[0] and "*" not in fake.kommandon[0]
+
+
+def test_content_utan_id_ror_inte_plattan():
+    fake = Fake()
+    assert Platta(fake).content([]) == {}
+    assert fake.kommandon == []
+
+
+@pytest.mark.parametrize("ont", ["x; rm -rf /", "../..", "$(reboot)", "", DOK + " " + DOK, DOK.upper()])
+def test_ogiltigt_id_stoppas_innan_nagot_kor(ont):
+    fake = Fake()
+    with pytest.raises(OgiltigtId):
+        Platta(fake).sida(ont, SIDA)
+    with pytest.raises(OgiltigtId):
+        Platta(fake).sida(DOK, ont)
+    with pytest.raises(OgiltigtId):
+        Platta(fake).content([ont])
+    assert fake.kommandon == []
+
+
+def test_sida_hamtar_ratt_fil():
+    fake = Fake(b"rm-data")
+    assert Platta(fake).sida(DOK, SIDA) == b"rm-data"
+    assert f"{DOK}/{SIDA}.rm" in fake.kommandon[0]
+
+
+def test_skrivna_sidor_tolkar_filistan_och_ignorerar_annat():
+    fake = Fake(f"./{DOK}/{SIDA}.rm\n./{DOK}/ond.rm\n./konstig.rm\n".encode())
+    assert Platta(fake).skrivna_sidor([DOK]) == {(DOK, SIDA)}
+
+
+def test_manga_dokument_delas_upp_i_flera_anrop():
+    ids = [f"3d4e2bd7-4998-4556-8876-{i:012x}" for i in range(450)]
+    fake = Fake(tar_av({}))
+    Platta(fake).content(ids)
+    assert len(fake.kommandon) == 3
+    assert all(k.count(".content") <= 200 for k in fake.kommandon)
+
+
+def test_inga_kommandon_kan_skriva_pa_plattan():
+    fake = Fake(tar_av({}))
+    p = Platta(fake)
+    p.metadata()
+    p.content([DOK])
+    p.sida(DOK, SIDA)
+    p.skrivna_sidor([DOK])
+    for k in fake.kommandon:
+        for ord_ in (" rm ", ">", "mount", "mv ", "cp ", "sed ", "chmod", "tee"):
+            assert ord_ not in k
+
+
+def test_ssh_far_inte_lasa_mcp_servens_stdin(monkeypatch):
+    sedda = {}
+
+    def fanga(argv, **kwargs):
+        sedda.update(kwargs)
+        return subprocess.CompletedProcess(argv, 0, stdout=tar_av({}), stderr=b"")
+    monkeypatch.setattr(subprocess, "run", fanga)
+    Platta.over_ssh("10.11.99.1", "C:/nyckel").metadata()
+    assert sedda["stdin"] == subprocess.DEVNULL
+
+
+@pytest.mark.parametrize("fel", [
+    subprocess.CalledProcessError(255, "ssh", stderr=b"hemlig detalj"),
+    subprocess.TimeoutExpired("ssh", 1),
+    FileNotFoundError("ssh"),
+])
+def test_ssh_fel_blir_begripligt_fel_utan_detaljer(monkeypatch, fel):
+    def kasta(*a, **k):
+        raise fel
+    monkeypatch.setattr(subprocess, "run", kasta)
+    with pytest.raises(PlattanSvararInte) as e:
+        Platta.over_ssh("10.11.99.1", "C:/nyckel").metadata()
+    assert "hemlig detalj" not in str(e.value)

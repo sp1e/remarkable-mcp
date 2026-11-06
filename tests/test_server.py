@@ -1,0 +1,88 @@
+"""MCP-ytan. Fångar att ett verktyg kan skriva på plattan eller läcker interna fel."""
+import asyncio
+import json
+
+import pytest
+from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import ImageContent, TextContent
+
+from test_tjanst import ANDRA, FRI, JOBB, FalskPlatta
+from remarkable_mcp.lager import Textlager
+from remarkable_mcp.server import bygg_server, las_sparrade
+from remarkable_mcp.tjanst import Anteckningar
+
+
+@pytest.fixture
+def server(tmp_path):
+    return bygg_server(Anteckningar(FalskPlatta(), Textlager(tmp_path / "t.json"), {"Jobb"}))
+
+
+def anropa(server, namn, **argument):
+    resultat = asyncio.run(server.call_tool(namn, argument))
+    return resultat[0] if isinstance(resultat, tuple) else resultat
+
+
+def test_verktygslistan(server):
+    verktyg = {t.name: t for t in asyncio.run(server.list_tools())}
+    assert set(verktyg) == {"remarkable_lista", "remarkable_sok", "remarkable_sida",
+                            "remarkable_nytt", "remarkable_spara_text"}
+    for namn in ("remarkable_lista", "remarkable_sok", "remarkable_sida", "remarkable_nytt"):
+        assert verktyg[namn].annotations.readOnlyHint is True
+
+
+def test_sida_ger_bild_och_upplysningar(server):
+    delar = anropa(server, "remarkable_sida", dokument_id=FRI, sida=1)
+    assert any(isinstance(d, ImageContent) and d.mimeType == "image/png" for d in delar)
+    text = next(d for d in delar if isinstance(d, TextContent))
+    assert json.loads(text.text)["antal_sidor"] == 2
+
+
+def test_tom_sida_ger_ingen_bild(server):
+    delar = anropa(server, "remarkable_sida", dokument_id=FRI, sida=2)
+    assert not any(isinstance(d, ImageContent) for d in delar)
+    assert json.loads(delar[0].text)["tom"] is True
+
+
+def test_sparrat_dokument_ger_tydligt_fel(server):
+    with pytest.raises(ToolError, match="finns inte eller är spärrat"):
+        anropa(server, "remarkable_sida", dokument_id=JOBB, sida=1)
+
+
+def test_oforutsett_fel_visar_ingen_intern_detalj(tmp_path):
+    class Trasig(FalskPlatta):
+        def metadata(self):
+            raise RuntimeError("C:/hemlig/sökväg")
+    server = bygg_server(Anteckningar(Trasig(), Textlager(tmp_path / "t.json"), set()))
+    with pytest.raises(ToolError) as fel:
+        anropa(server, "remarkable_lista")
+    assert "hemlig" not in str(fel.value)
+
+
+def test_spara_text_gor_texten_sokbar(server):
+    anropa(server, "remarkable_spara_text", dokument_id=ANDRA, sida=1, text="mjölk och kaffe")
+    delar = anropa(server, "remarkable_sok", fraga="kaffe")
+    assert "mjölk" in delar[0].text
+
+
+def test_servern_startar_inte_utan_uttaget_spärrval():
+    with pytest.raises(SystemExit, match="REMARKABLE_SPARRADE_MAPPAR"):
+        las_sparrade({})
+
+
+@pytest.mark.parametrize("varde", ["", "  ", ","])
+def test_tomt_spärrval_stoppar_starten(varde):
+    with pytest.raises(SystemExit):
+        las_sparrade({"REMARKABLE_SPARRADE_MAPPAR": varde})
+
+
+def test_bindestreck_stänger_av_spärren_uttryckligen():
+    assert las_sparrade({"REMARKABLE_SPARRADE_MAPPAR": "-"}) == set()
+
+
+def test_spara_text_markeras_som_overskrivande(server):
+    verktyg = {t.name: t for t in asyncio.run(server.list_tools())}
+    assert verktyg["remarkable_spara_text"].annotations.destructiveHint is True
+
+
+def test_spärrval_delas_på_komma():
+    assert las_sparrade({"REMARKABLE_SPARRADE_MAPPAR": "Jobb, Klubben ,"}) == {"Jobb", "Klubben"}

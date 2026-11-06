@@ -1,0 +1,127 @@
+"""Skrivskyddad åtkomst till plattan över SSH.
+
+All kontakt går genom läsmetoderna här. Inget kommando kan ändra något på plattan,
+och id:n valideras som UUID innan de når ett kommando.
+"""
+from __future__ import annotations
+
+import io
+import json
+import logging
+import re
+import subprocess
+import tarfile
+from collections.abc import Callable, Iterable
+
+MAPP = "/home/root/.local/share/remarkable/xochitl"
+TIDSGRANS_S = 30
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+FILNAMN = re.compile(rf"(?:\./)?({UUID.pattern})\.(metadata|content)")
+SIDFIL = re.compile(rf"\./({UUID.pattern})/({UUID.pattern})\.rm")
+MAX_FILER_PER_ANROP = 200
+MAX_FILSTORLEK = 16 * 1024 * 1024
+MAX_SIDFIL = 32 * 1024 * 1024
+
+logg = logging.getLogger(__name__)
+
+
+class PlattanSvararInte(Exception):
+    """Plattan gav inget användbart svar. Meddelandet är skrivet för att visas för användaren."""
+
+
+class OgiltigtId(ValueError):
+    pass
+
+
+def _giltigt(id_: str) -> str:
+    if not UUID.fullmatch(id_):
+        raise OgiltigtId("Ogiltigt id")
+    return id_
+
+
+def _i_omgangar(poster: list[str]) -> Iterable[str]:
+    for start in range(0, len(poster), MAX_FILER_PER_ANROP):
+        yield " ".join(poster[start:start + MAX_FILER_PER_ANROP])
+
+
+def ssh_argv(vard: str, nyckel: str, kommando: str) -> list[str]:
+    return ["ssh", "-F", "none", "-i", nyckel, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+            "-o", "ConnectTimeout=6", "-o", "StrictHostKeyChecking=accept-new",
+            f"root@{vard}", kommando]
+
+
+class Platta:
+    def __init__(self, kor: Callable[[str], bytes]):
+        self._kor = kor
+
+    @classmethod
+    def over_ssh(cls, vard: str, nyckel: str) -> "Platta":
+        def kor(kommando: str) -> bytes:
+            try:
+                return subprocess.run(ssh_argv(vard, nyckel, kommando), capture_output=True,
+                                      stdin=subprocess.DEVNULL, check=True,
+                                      timeout=TIDSGRANS_S).stdout
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as fel:
+                logg.warning("SSH mot %s misslyckades: %s", vard, type(fel).__name__)
+                raise PlattanSvararInte(
+                    "Kunde inte nå plattan. Kontrollera att den är vaken och ansluten med USB."
+                ) from fel
+        return cls(kor)
+
+    def metadata(self) -> dict[str, dict]:
+        return self._las_tar(f"cd {MAPP} && tar cf - ./*.metadata")
+
+    def content(self, dokument_ids: Iterable[str]) -> dict[str, dict]:
+        """Dokumentens .content. Dokument utan fil saknas i svaret."""
+        filer = [f"{_giltigt(i)}.content" for i in dokument_ids]
+        ut: dict[str, dict] = {}
+        for omgang in _i_omgangar(filer):
+            ut |= self._las_tar(f'cd {MAPP} || exit 1; set --; for f in {omgang}; do '
+                                f'if [ -f "$f" ]; then set -- "$@" "$f"; fi; done; '
+                                f'if [ $# -gt 0 ]; then tar cf - "$@"; fi')
+        return ut
+
+    def sida(self, dokument_id: str, sida_id: str) -> bytes:
+        """Sidans .rm-fil. Tom när sidan aldrig har skrivits på."""
+        vag = f"{MAPP}/{_giltigt(dokument_id)}/{_giltigt(sida_id)}.rm"
+        data = self._kor(f"if [ -f {vag} ]; then head -c {MAX_SIDFIL + 1} {vag}; fi")
+        if len(data) > MAX_SIDFIL:
+            raise PlattanSvararInte("Sidan är för stor för att hämtas.")
+        return data
+
+    def skrivna_sidor(self, dokument_ids: Iterable[str]) -> set[tuple[str, str]]:
+        """(dokument_id, sida_id) för varje sida med en .rm-fil i de angivna dokumenten."""
+        ids = [_giltigt(i) for i in dokument_ids]
+        tillatna = set(ids)
+        ut: set[tuple[str, str]] = set()
+        for omgang in _i_omgangar(ids):
+            svar = self._kor(f'cd {MAPP} || exit 1; for d in {omgang}; do if [ -d "$d" ]; then '
+                             f'find "./$d" -maxdepth 1 -name \'*.rm\'; fi; done')
+            treffar = (SIDFIL.fullmatch(rad.strip()) for rad in svar.decode("utf-8", "replace").splitlines())
+            ut |= {(t[1], t[2]) for t in treffar if t and t[1] in tillatna}
+        return ut
+
+    def _las_tar(self, kommando: str) -> dict[str, dict]:
+        data = self._kor(kommando)
+        if not data:
+            return {}
+        ut: dict[str, dict] = {}
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as arkiv:
+            for post in arkiv:
+                treff = FILNAMN.fullmatch(post.name)
+                strom = arkiv.extractfile(post) if treff and post.isfile() else None
+                if strom is None:
+                    continue
+                if post.size > MAX_FILSTORLEK:
+                    logg.warning("Hoppar över %s: %d byte", post.name, post.size)
+                    continue
+                try:
+                    varde = json.loads(strom.read().decode("utf-8"))
+                except (ValueError, RecursionError) as fel:
+                    logg.warning("Hoppar över %s: %s", post.name, type(fel).__name__)
+                    continue
+                if isinstance(varde, dict):
+                    ut[treff[1]] = varde
+                else:
+                    logg.warning("Hoppar över %s: inget JSON-objekt", post.name)
+        return ut
