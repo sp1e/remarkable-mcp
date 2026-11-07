@@ -381,9 +381,16 @@ func korPennlogg(argument []string) error {
 	}
 }
 
+// version 2 hittar pennan och beröringen efter namn. remarkable-redo kräver minst den.
+const version = 2
+
+func versionsrad() string {
+	return fmt.Sprintf("ab13 %d", version)
+}
+
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "användning: ab13 lyssna|pennlogg")
+		fmt.Fprintln(os.Stderr, "användning: ab13 lyssna|pennlogg|version")
 		os.Exit(2)
 	}
 	var err error
@@ -392,6 +399,8 @@ func main() {
 		err = korLyssna(os.Args[2:])
 	case "pennlogg":
 		err = korPennlogg(os.Args[2:])
+	case "version":
+		fmt.Println(versionsrad())
 	default:
 		err = errors.New("okänt kommando: " + os.Args[1])
 	}

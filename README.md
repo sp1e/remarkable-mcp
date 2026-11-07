@@ -32,6 +32,7 @@ Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och 
 | `remarkable-prov` | Kontrollerar plattfakta efter en OS-uppdatering och säger vilken funktion som går sönder. `--alla` läser alla sidor, `--runda` skriver bara nytt OS och fel, `--skriv` ritar ett märke i öppna `Riddle` |
 | `remarkable-tidsmaskin` | Sparar en dagsbild av de dokument som ändrats |
 | `remarkable-demon` | Bygger och styr AB13-demonen: `bygg`, `installera`, `pennlogg`, `stoppa` |
+| `remarkable-redo` | Kontrollerar steg 1–3 före provet med knappen: Xovi, demonens version och Riddle med `--demon`. Läser bara |
 | `remarkable-skarm` | Sparar skärmen som PNG. `--live` öppnar en lokal sida som följer skärmen, `--takt` sätter sekunder mellan bilderna |
 | `remarkable-viloskarm` | Ritar bilden som plattan visar när den somnar: `rita`, `uppdatera`, `montera`, `avmontera` |
 
@@ -63,6 +64,41 @@ på plattan, och kräver Go på datorn. Ingen tjänst installeras och rot-partit
   samma signal att ge med `touch /run/ab13-fraga` över SSH.
 
 Demonen läser indataenheterna och skriver aldrig till dem. Riddle utan `--demon` använder vägen med två `cat`-processer.
+
+### Kontrollera plattan före provet med knappen
+
+`remarkable-redo` läser tre saker på plattan och skriver OK eller vad som saknas, med kommandot som rättar det:
+
+1. Xovi är laddat i appen (`LD_PRELOAD` i xochitl visar `xovi.so`) och `fragaClaude.qmd` ligger i
+   `/home/root/xovi/exthome/qt-resource-rebuilder/`.
+2. Demonen är version 2 eller senare (`/home/root/ab13/ab13 version` skriver `ab13 2`). Version 2 hittar pennan och
+   beröringen efter namn. En äldre demon saknar kommandot `version` och räknas som för gammal.
+3. `remarkable-riddle --demon` är igång, vilket syns på plattan som processen `ab13 lyssna`.
+
+Slutkoden är 0 när alla tre är OK, 1 när något saknas och 2 när plattan inte svarar. Gör så här vid plattan:
+
+1. Koppla in plattan med USB-kabeln och väck den.
+2. Öppna PowerShell i repomappen och kör:
+
+   ```powershell
+   .venv\Scripts\remarkable-redo.exe
+   ```
+
+3. Kör kommandot efter `Rätta med:` för första steget som säger SAKNAS. Steg 3 kör du i ett eget PowerShell-fönster
+   som får stå öppet:
+
+   ```powershell
+   $env:REMARKABLE_SPARRADE_MAPPAR = "Jobb"; .venv\Scripts\remarkable-riddle.exe --demon
+   ```
+
+4. Kör `remarkable-redo` igen tills sista raden blir `Alla tre stegen är klara. Skriv frågan i Riddle och tryck på
+   AI-rutan.`
+5. Öppna boken `Riddle`, skriv frågan, dra nedåt från överkanten och tryck på den svarta rutan AI. Svaret ska komma
+   som bläck under frågan.
+
+Provat mot emulatorn 7 november 2026: före installationen flaggade skriptet den äldre demonen och Riddle. Efter
+`remarkable-demon installera` och `remarkable-riddle --demon` gav steg 2 och 3 OK. Steg 1 visar SAKNAS i emulatorn,
+eftersom den saknar Xovi.
 
 ## Tidsmaskinen
 

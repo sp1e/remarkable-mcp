@@ -277,3 +277,9 @@ func TestOkandaNamnGerPlattansEnheter(t *testing.T) {
 		t.Fatalf("penna %q, beröring %q", penna, beroring)
 	}
 }
+
+func TestVersionsradenVisarNamnsokningen(t *testing.T) {
+	if got := versionsrad(); got != "ab13 2" {
+		t.Fatalf("versionsrad() = %q, vill ha \"ab13 2\"", got)
+	}
+}

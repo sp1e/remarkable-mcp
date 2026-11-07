@@ -1,0 +1,147 @@
+"""remarkable-redo: kontrollerar steg 1–3 i plattprovet innan du skriver i Riddle.
+
+1. Xovi är laddat i plattans app och knappens fil ligger på plats.
+2. Demonen på plattan är version 2 eller senare, alltså den som hittar pennan och beröringen efter namn.
+3. remarkable-riddle --demon är igång, vilket syns på plattan som en process `ab13 lyssna`.
+
+Skriptet läser bara. För varje steg skriver det OK, eller vad som saknas och vilket kommando som rättar det.
+Slutkod 0 när alla tre är OK, 1 när något saknas och 2 när plattan inte svarar.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+from remarkable_mcp.demon import BIN
+from remarkable_mcp.platta import SSH_PORT, Platta, PlattanSvararInte, ssh_port
+from remarkable_mcp.server import ssh_nyckel, vard
+
+XOVI = "/home/root/xovi"
+KNAPP = f"{XOVI}/exthome/qt-resource-rebuilder/fragaClaude.qmd"
+DEMON_VERSION = 2
+FAKTA = f"""p=$(pidof xochitl | cut -d' ' -f1)
+[ -n "$p" ] && echo "preload=$(tr '\\0' '\\n' < /proc/$p/environ | grep '^LD_PRELOAD=' | cut -d= -f2-)"
+[ -x {XOVI}/start ] && echo start=ja
+[ -f {KNAPP} ] && echo knapp=ja
+[ -x {BIN} ] && echo "demon=$({BIN} version 2>/dev/null || echo gammal)"
+for d in $(pidof ab13); do echo "process=$(tr '\\0' ' ' < /proc/$d/cmdline)"; done
+exit 0"""
+INSTALLERA = "remarkable-demon installera"
+RIDDLE = "remarkable-riddle --demon"
+
+Fakta = Mapping[str, list[str]]
+
+
+@dataclass(frozen=True)
+class Steg:
+    nummer: int
+    namn: str
+    ok: bool
+    besked: str
+    rattelse: str = ""
+
+
+def las_fakta(text: str) -> dict[str, list[str]]:
+    fakta: dict[str, list[str]] = {}
+    for rad in text.splitlines():
+        nyckel, likhet, varde = rad.partition("=")
+        if likhet:
+            fakta.setdefault(nyckel.strip(), []).append(varde.strip())
+    return fakta
+
+
+def _forsta(fakta: Fakta, nyckel: str) -> str:
+    return (fakta.get(nyckel) or [""])[0]
+
+
+def ssh_rad(adress: str, port: int, nyckel: str, kommando: str) -> str:
+    """Kommandot som Simon klistrar in i PowerShell på datorn."""
+    return " ".join(["ssh", "-i", f'"{nyckel}"', *([] if port == SSH_PORT else ["-p", str(port)]),
+                     f"root@{adress}", kommando])
+
+
+def _lyssnar(fakta: Fakta) -> bool:
+    """Plattan visar `…/ab13 lyssna`. Emulatorn kör binären genom qemu och visar `qemu-aarch64 …/ab13 …/ab13 lyssna`."""
+    for rad in fakta.get("process", []):
+        delar = rad.split()
+        if any(a.endswith("ab13") and b == "lyssna" for a, b in zip(delar, delar[1:])):
+            return True
+    return False
+
+
+def kontrollera_xovi(fakta: Fakta, ssh: Callable[[str], str]) -> Steg:
+    if _forsta(fakta, "start") != "ja":
+        return Steg(1, "Xovi", False, f"Xovi är inte installerat i {XOVI}.",
+                    "Installera Xovi enligt README, avsnittet Xovi på plattan.")
+    if "xovi.so" not in _forsta(fakta, "preload"):
+        return Steg(1, "Xovi", False, "Xovi är installerat, men appen körs utan Xovi. Plattan har startats om.",
+                    f"{ssh(f'{XOVI}/start')}  (plattan låses, lås upp den efteråt)")
+    if _forsta(fakta, "knapp") != "ja":
+        return Steg(1, "Xovi", False, f"Xovi körs, men knappens fil {KNAPP} saknas.",
+                    f"lägg xovi/fragaClaude.qmd i {KNAPP.rsplit('/', 1)[0]}/ och kör sedan {ssh(f'{XOVI}/start')}")
+    return Steg(1, "Xovi", True, "Xovi är laddat i appen och knappens fil ligger på plats.")
+
+
+def kontrollera_demon(fakta: Fakta) -> Steg:
+    rad = _forsta(fakta, "demon")
+    if not rad:
+        return Steg(2, "demonen", False, f"Demonen saknas i {BIN}.", INSTALLERA)
+    delar = rad.split()
+    version = int(delar[1]) if len(delar) == 2 and delar[0] == "ab13" and delar[1].isdigit() else 0
+    if version < DEMON_VERSION:
+        besked = f"Demonen på plattan är äldre än version {DEMON_VERSION} och saknar namnsökningen."
+        if _lyssnar(fakta):
+            besked += f" Den gamla demonen lyssnar just nu: starta om {RIDDLE} efter installationen."
+        return Steg(2, "demonen", False, besked, INSTALLERA)
+    return Steg(2, "demonen", True, f"Demonen är version {version}, med namnsökningen.")
+
+
+def kontrollera_riddle(fakta: Fakta) -> Steg:
+    if _lyssnar(fakta):
+        return Steg(3, "Riddle", True, f"ab13 lyssna körs på plattan, alltså är {RIDDLE} kopplad.")
+    return Steg(3, "Riddle", False, f"Ingen ab13 lyssna körs på plattan, så {RIDDLE} är inte igång.",
+                f"{RIDDLE}  (i ett eget fönster som får stå öppet under provet)")
+
+
+def kontrollera(fakta: Fakta, ssh: Callable[[str], str]) -> list[Steg]:
+    return [kontrollera_xovi(fakta, ssh), kontrollera_demon(fakta), kontrollera_riddle(fakta)]
+
+
+def rapport(steg: list[Steg]) -> tuple[str, int]:
+    rader = []
+    for s in steg:
+        rader.append(f"Steg {s.nummer}, {s.namn}: {'OK' if s.ok else 'SAKNAS'}. {s.besked}")
+        if not s.ok:
+            rader.append(f"    Rätta med: {s.rattelse}")
+    klara = all(s.ok for s in steg)
+    rader.append("Alla tre stegen är klara. Skriv frågan i Riddle och tryck på AI-rutan." if klara
+                 else "Rätta stegen ovan i ordning och kör remarkable-redo igen.")
+    return "\n".join(rader), 0 if klara else 1
+
+
+def kor(kommando: Callable[[str], bytes], ssh: Callable[[str], str]) -> tuple[str, int]:
+    try:
+        text = kommando(FAKTA).decode("utf-8", "replace")
+    except PlattanSvararInte as fel:
+        return f"{fel} Väck plattan, kontrollera USB-kabeln och kör remarkable-redo igen.", 2
+    return rapport(kontrollera(las_fakta(text), ssh))
+
+
+def main() -> int:
+    for ut in (sys.stdout, sys.stderr):
+        ut.reconfigure(encoding="utf-8")
+    miljo = os.environ
+    try:
+        adress, nyckel, port = vard(miljo), ssh_nyckel(miljo), ssh_port()
+    except ValueError as fel:
+        print(fel, file=sys.stderr)
+        return 2
+    text, kod = kor(Platta.over_ssh(adress, nyckel).kommando, lambda k: ssh_rad(adress, port, nyckel, k))
+    print(text)
+    return kod
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
