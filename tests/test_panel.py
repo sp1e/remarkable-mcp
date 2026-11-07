@@ -99,3 +99,36 @@ def test_tunneln_ar_omvand_och_bara_till_proxyn():
     rad = " ".join(argv)
     assert f"-R 127.0.0.1:{PORT}:127.0.0.1:{PORT}" in rad and "-N" in argv
     assert "4748" not in rad and "ExitOnForwardFailure=yes" in rad
+
+
+class Tunnel:
+    def __init__(self, stopp, sista):
+        self.stopp, self.sista = stopp, sista
+
+    def wait(self):
+        if self.sista:
+            self.stopp.set()
+        return 255
+
+    def kill(self):
+        pass
+
+
+def test_tunneln_startas_om_nar_plattan_somnat():
+    from remarkable_mcp.panel import tunnelvakt
+    stopp = threading.Event()
+    starter = []
+
+    def starta():
+        starter.append(1)
+        return Tunnel(stopp, sista=len(starter) >= 3)
+
+    tunnelvakt(starta, stopp, paus_s=0)
+    assert len(starter) == 3
+
+
+def test_tunnelvakten_slutar_nar_den_stoppas():
+    from remarkable_mcp.panel import tunnelvakt
+    stopp = threading.Event()
+    stopp.set()
+    tunnelvakt(lambda: pytest.fail("startade"), stopp, paus_s=0)

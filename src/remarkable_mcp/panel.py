@@ -13,6 +13,7 @@ import logging
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -107,6 +108,16 @@ def tunnel_argv(vard: str, nyckel: str, ssh: str) -> list[str]:
             "-R", f"{ADRESS}:{PORT}:{ADRESS}:{PORT}", f"root@{vard}"]
 
 
+def tunnelvakt(starta: Callable[[], subprocess.Popen], stopp: threading.Event, paus_s: float) -> None:
+    """Tunneln dör när plattan somnar. Vakten startar en ny tills stopp sätts."""
+    while not stopp.is_set():
+        tunnel = starta()
+        kod = tunnel.wait()
+        if not stopp.is_set():
+            logg.warning("Tunneln till plattan föll (kod %s). Försöker igen om %s s.", kod, paus_s)
+        stopp.wait(paus_s)
+
+
 def main() -> int:
     from remarkable_mcp.server import ssh_nyckel, vard
 
@@ -118,20 +129,28 @@ def main() -> int:
     miljo = os.environ
     klient = HkKlient(miljo.get("REMARKABLE_HK47", HK47_PRIVAT))
     server = ThreadingHTTPServer((ADRESS, PORT), bygg_hanterare(klient.lage))
-    tunnel = None
+    stopp = threading.Event()
+    tunnlar: list[subprocess.Popen] = []
+
+    def starta() -> subprocess.Popen:
+        argv = tunnel_argv(vard(miljo), ssh_nyckel(miljo), miljo.get("REMARKABLE_SSH", "ssh"))
+        tunnlar[:] = [subprocess.Popen(argv, stdin=subprocess.DEVNULL)]
+        return tunnlar[-1]
+
     if not argument.utan_tunnel:
-        tunnel = subprocess.Popen(tunnel_argv(vard(miljo), ssh_nyckel(miljo), miljo.get("REMARKABLE_SSH", "ssh")),
-                                  stdin=subprocess.DEVNULL)
-    print(f"Panelen svarar på http://{ADRESS}:{PORT}{VAG}" + ("" if tunnel is None else ", också på plattan."), flush=True)
+        threading.Thread(target=tunnelvakt, args=(starta, stopp, 10), daemon=True).start()
+    print(f"Panelen svarar på http://{ADRESS}:{PORT}{VAG}"
+          + ("" if argument.utan_tunnel else ", också på plattan när den är vaken."), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        stopp.set()
         server.server_close()
-        if tunnel is not None:
-            tunnel.kill()
-            tunnel.wait()
+        if tunnlar:
+            tunnlar[-1].kill()
+            tunnlar[-1].wait()
     return 0
 
 
