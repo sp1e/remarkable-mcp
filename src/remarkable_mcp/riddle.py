@@ -29,6 +29,7 @@ from typing import Protocol
 
 from PIL import Image, ImageDraw
 
+from remarkable_mcp.demon import demonstrom, matning
 from remarkable_mcp.handstil import RADHOJD, Drag, drag_for_text
 from remarkable_mcp.penna import (ENHET_BERORING, ENHET_PENNA, Kalibrering, Lutningsvakt, Penntolk, Pennlage,
                                   Pennskrivare, drag_som_paket, kalibrering_ur_par, las_kalibrering,
@@ -46,6 +47,7 @@ BEVAKA_S = 2.0
 BERORING_MARGINAL_S = 1.5
 EKO_S = 1.0
 LUFT = 40.0
+HORN = 160.0
 RUTA = 100
 RUTNAT_GRA = 215
 SIFFER_GRA = 120
@@ -89,7 +91,9 @@ class KalibreringMisslyckades(Exception):
 class Vakt:
     """Avgör när du tystnat. Allt körs i huvudtråden, i den ordning händelserna kom."""
 
-    def __init__(self):
+    def __init__(self, horn: Callable[[int, int], bool] = lambda x, y: False):
+        self._horn = horn
+        self._skicka = False
         self._drag: list[PennDrag] = []
         self._bok_oppen = False
         self._samlar = False
@@ -100,7 +104,9 @@ class Vakt:
         self.botten = 0.0
 
     def penna(self, lage: Pennlage, nu: float) -> None:
-        if lage.nere and lage.sudd:
+        if lage.nere and lage.sudd and self._horn(lage.x, lage.y):
+            self._skicka = bool(self._drag)
+        elif lage.nere and lage.sudd:
             self._rensa()
         elif lage.nere and not self._nere and self._bok_oppen:
             self._drag.append([(lage.x, lage.y)])
@@ -119,6 +125,7 @@ class Vakt:
     def _rensa(self) -> None:
         self._drag.clear()
         self._samlar = False
+        self._skicka = False
 
     def bok(self, oppen: bool) -> None:
         """Strecken följer boken. Lämnar du den försvinner de, så att spärrade böcker aldrig blir en fråga."""
@@ -143,9 +150,12 @@ class Vakt:
         self.botten = max(self.botten, y)
 
     def redo(self, nu: float) -> list[PennDrag] | None:
-        if not self._drag or self._nere or self._nara or self._borta is None or nu - self._borta < PAUS_S:
+        if not self._drag or self._nere:
+            return None
+        if not self._skicka and (self._nara or self._borta is None or nu - self._borta < PAUS_S):
             return None
         drag, self._drag = self._drag, []
+        self._skicka = False
         return drag
 
 
@@ -285,8 +295,17 @@ class Riddle:
         self._reserv = reserv
         self._historik: deque[str] = deque(maxlen=MINNE)
 
+    @property
+    def bok_id(self) -> str:
+        return self._bok_id
+
     def oppen(self) -> bool:
         return self._platta.oppet_dokument() == self._bok_id
+
+    def i_hornet(self, x: int, y: int) -> bool:
+        """Sudd i sidans nedre högra hörn skickar frågan direkt."""
+        sida_x, sida_y = (self._kalibrering or Kalibrering()).fran_enhet(x, y)
+        return sida_x >= BREDD / 2 - HORN and sida_y >= HOJD - HORN
 
     def svara(self, drag: list[PennDrag], vakt: Vakt, avbryt: Callable[[], bool],
               fortsatter: Callable[[], bool] = lambda: False) -> str:
@@ -406,7 +425,7 @@ def _tom_kon(koa: queue.Queue, tolk: Penntolk, vakt: Vakt) -> bool:
         vid_liv &= _hantera((namn, data), tolk, tom if namn == "penna" else vakt, time.monotonic())
 
 
-def lyssna(riddle: Riddle, adress: str, nyckel: str) -> int:
+def lyssna(riddle: Riddle, adress: str, nyckel: str, demon: bool = False) -> int:
     koa: queue.Queue = queue.Queue()
     avbrott, penna_rord = threading.Event(), threading.Event()
     lutning = Lutningsvakt()
@@ -416,10 +435,16 @@ def lyssna(riddle: Riddle, adress: str, nyckel: str) -> int:
         if lutning.mata(data):
             avbrott.set()
 
-    for enhet, namn, vid_data in ((ENHET_PENNA, "penna", vid_penna), (ENHET_BERORING, "beroring", lambda _: avbrott.set())):
-        threading.Thread(target=_mata_kon, args=(strom(adress, nyckel, enhet), namn, koa, vid_data), daemon=True).start()
-    threading.Thread(target=_bevaka_bok, args=(riddle.oppen, koa), daemon=True).start()
-    tolk, vakt = Penntolk(), Vakt()
+    vid_beroring = lambda _: avbrott.set()  # noqa: E731
+    if demon:
+        threading.Thread(target=matning, args=(demonstrom(adress, nyckel), riddle.bok_id, koa, vid_penna, vid_beroring),
+                         daemon=True).start()
+    else:
+        for enhet, namn, vid_data in ((ENHET_PENNA, "penna", vid_penna), (ENHET_BERORING, "beroring", vid_beroring)):
+            threading.Thread(target=_mata_kon, args=(strom(adress, nyckel, enhet), namn, koa, vid_data),
+                             daemon=True).start()
+        threading.Thread(target=_bevaka_bok, args=(riddle.oppen, koa), daemon=True).start()
+    tolk, vakt = Penntolk(), Vakt(riddle.i_hornet)
     while True:
         try:
             if not _hantera(koa.get(timeout=0.5), tolk, vakt, time.monotonic()):
@@ -472,6 +497,7 @@ def main() -> int:
     logging.basicConfig(level=logging.WARNING)
     val = argparse.ArgumentParser(description="Skriv i boken Riddle på plattan och få svar med bläck.")
     val.add_argument("kommando", nargs="?", choices=["kalibrera"], help="kalibrera ritar fyra märken på sida 1")
+    val.add_argument("--demon", action="store_true", help="använd AB13-demonen, en enda uppkoppling")
     argument = val.parse_args()
     miljo = os.environ
     data, adress, nyckel = datamapp(miljo), vard(miljo), ssh_nyckel(miljo)
@@ -494,7 +520,7 @@ def main() -> int:
         return 1
     print(f"Riddle lyssnar. Öppna boken {BOK}, skriv och lyft pennan. Avsluta med Ctrl+C.", flush=True)
     try:
-        return lyssna(riddle, adress, nyckel)
+        return lyssna(riddle, adress, nyckel, argument.demon)
     except KeyboardInterrupt:
         return 0
 

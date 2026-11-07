@@ -18,6 +18,7 @@ remarkable-ritplatta = "remarkable_mcp.ritplatta:main"
 remarkable-riddle = "remarkable_mcp.riddle:main"
 remarkable-prov = "remarkable_mcp.prov:main"
 remarkable-tidsmaskin = "remarkable_mcp.kommandon:tidsmaskin"
+remarkable-demon = "remarkable_mcp.demon:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

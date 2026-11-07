@@ -30,6 +30,22 @@ Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och 
 | `remarkable-riddle` | Du skriver i boken `Riddle`, och Claude svarar med bläck på sidan. `kalibrera` mäter pennans axlar |
 | `remarkable-prov` | Kontrollerar plattfakta efter en OS-uppdatering och säger vilken funktion som går sönder. `--alla` läser alla sidor, `--runda` skriver bara nytt OS och fel, `--skriv` ritar ett märke i öppna `Riddle` |
 | `remarkable-tidsmaskin` | Sparar en dagsbild av de dokument som ändrats |
+| `remarkable-demon` | Bygger och styr AB13-demonen: `bygg`, `installera`, `pennlogg`, `stoppa` |
+
+## AB13-demonen
+
+`demon\ab13.go` blir en statisk arm64-binär i `/home/root/ab13`. `remarkable-demon installera` bygger den och lägger den
+på plattan, och kräver Go på datorn. Ingen tjänst installeras och rot-partitionen rörs inte.
+
+- `remarkable-riddle --demon` läser penna, beröring och öppen bok över en enda SSH-uppkoppling och håller plattan vaken
+  under sessionen. Låset går ut efter 60 sekunder om demonen dör, och demonen avslutar sig själv när uppkopplingen bryts.
+- Med `--demon` skickar sudd i nedre högra hörnet frågan direkt.
+- `remarkable-demon pennlogg` sparar dragens riktiga tider i högst 12 timmar, bara i tillåtna dokument. Ett drag skrivs
+  först när nästa avläsning visar samma bok, och loggen rymmer högst 8 MiB per dokument. Med loggen och kalibreringen
+  får `remarkable_animera` din takt, om minst 80 % av dragen går att para ihop.
+- `remarkable-demon stoppa` stoppar pennloggen och alla demonprocesser.
+
+Demonen läser indataenheterna och skriver aldrig till dem. Riddle utan `--demon` använder vägen med två `cat`-processer.
 
 ## Tidsmaskinen
 
@@ -108,6 +124,7 @@ Kör `rm-ssh-over-wlan off` innan du tar plattan till ett annat nät.
 | `REMARKABLE_WLAN_VARD` | Plattans adress över Wi-Fi, prövas efter USB | ingen |
 | `REMARKABLE_SSH_NYCKEL` | Privat nyckel | `~/.ssh/remarkable_ed25519` |
 | `REMARKABLE_DATA` | Mapp för sparad text, cache, kalibrering och utkorg | `~/.remarkable-mcp` |
+| `REMARKABLE_GO` | Sökväg till `go` för `remarkable-demon` | `go` på PATH |
 
 ## Begränsningar
 

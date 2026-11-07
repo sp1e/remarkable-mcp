@@ -32,6 +32,9 @@ def content(*sidor, filtyp="notebook"):
 
 
 class FalskPlatta:
+    def pennlogg(self, dokument_id):
+        return self.pennloggar.get(dokument_id, [])
+
     def __init__(self):
         self.meta = {
             FRI: meta("Idéer", andrad="200"),
@@ -47,6 +50,7 @@ class FalskPlatta:
                       (JOBB, S1): rm_fil(Lager([linje(0, 100, 100, 100)]))}
         self.stamplar: dict[tuple[str, str], str] = {}
         self.pdfer: dict[str, bytes] = {}
+        self.pennloggar: dict[str, list[dict]] = {}
         self.begarda_pdf: list[str] = []
         self.begarda_content: list[str] = []
         self.begarda_sidor: list[tuple[str, str]] = []

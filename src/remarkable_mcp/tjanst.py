@@ -10,11 +10,12 @@ from pathlib import Path
 
 from PIL import Image
 
-from remarkable_mcp.animering import animerad_svg
+from remarkable_mcp.animering import animerad_svg, tider_for_strecken
 from remarkable_mcp.katalog import (Dokument, Katalog, bygg_katalog, dokument_i_sparrad_mapp, pdf_sida,
                                     saknade_sparrar, sidor_i_ordning)
 from remarkable_mcp.lager import Textlager
 from remarkable_mcp.pdfsidor import pdfsida
+from remarkable_mcp.penna import las_kalibrering
 from remarkable_mcp.platta import Platta
 from remarkable_mcp.rendering import Bakgrund, OlasbarSida, Sidbild, Streck, las_streck, rendera
 from remarkable_mcp.tidsmaskin import DATUM, MAX_ARKIV_KB, Arkiv, Tidsmaskin
@@ -146,8 +147,14 @@ class Anteckningar:
             raise Nekad("Sidan har inga streck att animera.")
         fil = self._data / "animationer" / f"{dokument_id}_{nummer}.svg"
         fil.parent.mkdir(parents=True, exist_ok=True)
-        fil.write_text(animerad_svg(streck, sekunder), encoding="utf-8")
+        fil.write_text(animerad_svg(streck, sekunder, self._tider(dokument_id, streck)), encoding="utf-8")
         return fil
+
+    def _tider(self, dokument_id: str, streck: list[Streck]) -> list[tuple[int, int]] | None:
+        """Din egen takt om demonens pennlogg täcker sidan. Annars växer strecken jämnt."""
+        kalibrering = las_kalibrering(self._data / "penna.json")
+        logg = self._platta.pennlogg(dokument_id) if kalibrering else []
+        return tider_for_strecken(streck, logg, kalibrering) if logg else None
 
     def spara_text(self, dokument_id: str, nummer: int, text: str) -> None:
         if len(text) > MAX_TEXT:

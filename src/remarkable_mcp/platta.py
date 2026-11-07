@@ -15,6 +15,7 @@ import tarfile
 from collections.abc import Callable, Iterable, Sequence
 
 MAPP = "/home/root/.local/share/remarkable/xochitl"
+PENNLOGG = "/home/root/ab13/pennlogg"
 USB_VARD = "10.11.99.1"
 SSH_PORT = 22
 KONTAKT_S = 1.5
@@ -51,6 +52,7 @@ echo '@@ somn'; ls /sys/power; cat /sys/power/state /sys/power/mem_sleep /sys/po
 echo '@@ nat'; ip -4 -o addr show 2>/dev/null; netstat -ltn 2>/dev/null
 echo '@@ wlan'; f=$(command -v rm-ssh-over-wlan) && head -n 60 "$f"
 echo '@@ disk'; df -k / /home; free -m
+echo '@@ demon'; command -v systemd-run; grep ' /home ' /proc/mounts; ls -l /sys/power/wake_lock 2>&1
 exit 0""".replace("@MAPP@", MAPP)
 
 logg = logging.getLogger(__name__)
@@ -181,6 +183,23 @@ class Platta:
             elif handelse["stangd"] == oppet:
                 oppet = None
         return None if last else oppet
+
+    def kommando(self, kommando: str) -> bytes:
+        return self._kor(kommando)
+
+    def pennlogg(self, dokument_id: str) -> list[dict]:
+        """Dragens tider i ett dokument. Trasiga rader hoppas över, så att ett avbrutet skriv inte stoppar läsningen."""
+        fil = f"{PENNLOGG}/{_giltigt(dokument_id)}.jsonl"
+        data = self._kor(f"[ -f {fil} ] && dd if={fil} bs={BLOCK} count=8 2>/dev/null; exit 0")
+        ut: list[dict] = []
+        for rad in data.decode("utf-8", "replace").splitlines():
+            try:
+                post = json.loads(rad)
+            except ValueError:
+                continue
+            if isinstance(post, dict) and all(isinstance(post.get(n), int) for n in ("t0", "t1", "x", "y", "n")):
+                ut.append(post)
+        return ut
 
     def os_version(self) -> str:
         return self._kor("sed -n 's/^IMG_VERSION=//p' /etc/os-release").decode("utf-8", "replace").strip().strip('"')
