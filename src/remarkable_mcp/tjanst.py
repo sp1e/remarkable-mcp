@@ -53,12 +53,20 @@ class Anteckningar:
                         "Kontrollera REMARKABLE_SPARRADE_MAPPAR, så att en omdöpt mapp inte blir läsbar.")
         return bygg_katalog(metadata, self._sparrade)
 
-    def _anteckningsbocker(self) -> list[tuple[Dokument, list[str]]]:
+    def tillatna_med_content(self) -> list[tuple[Dokument, dict]]:
         """Tillåtna anteckningsböcker och PDF:er. Spärrade dokuments innehåll hämtas aldrig."""
         tillatna = self._katalog().dokument()
         content = self._platta.content(d.id for d in tillatna)
-        return [(d, sidor_i_ordning(content[d.id])) for d in tillatna
-                if content.get(d.id, {}).get("fileType") in FILTYPER]
+        return [(d, content[d.id]) for d in tillatna if content.get(d.id, {}).get("fileType") in FILTYPER]
+
+    def _anteckningsbocker(self) -> list[tuple[Dokument, list[str]]]:
+        return [(d, sidor_i_ordning(c)) for d, c in self.tillatna_med_content()]
+
+    def skrivna_sidfiler(self, antal: int) -> list[bytes]:
+        """Råa .rm-filer för de senast sparade sidorna i tillåtna dokument."""
+        skrivna = self._platta.skrivna_sidor(d.id for d, _ in self._anteckningsbocker())
+        nyast = sorted(skrivna, key=lambda sida: int(skrivna[sida].rpartition("-")[2]), reverse=True)
+        return [self._platta.sida(dokument_id, sida_id) for dokument_id, sida_id in nyast[:antal]]
 
     def _bok(self, dokument_id: str) -> tuple[Dokument, list[str], dict]:
         dokument = self._katalog().hamta(dokument_id)

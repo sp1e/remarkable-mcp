@@ -27,6 +27,27 @@ MAX_FILSTORLEK = 16 * 1024 * 1024
 BLOCK = 1024 * 1024
 MAX_SIDFIL = 32 * BLOCK
 MAX_PDF = 128 * BLOCK
+SEKTION = re.compile(r"^@@ (\S+)\s*$\n?", re.MULTILINE)
+DU_RAD = re.compile(rf"(\d+)\s+({UUID.pattern})(?:\..*)?")
+FAKTA = r"""p=$(pidof xochitl | cut -d' ' -f1)
+echo '@@ os'; sed -n 's/^IMG_VERSION=//p' /etc/os-release
+echo '@@ bygge'; cat /etc/version 2>/dev/null
+echo '@@ app'; echo "$p"
+echo '@@ journal'; journalctl -b -n 1 -o cat --no-pager 2>/dev/null | wc -l
+echo '@@ logg'; journalctl -b "_PID=$p" -o cat --no-pager -n 2000 2>/dev/null | grep -E 'Opening document in|now exiting|lock changed' | tail -n 50
+echo '@@ stat'; stat -c '%n %s %Y' @MAPP@
+echo '@@ dd'; dd if=/etc/os-release bs=16 count=2 2>/dev/null | wc -c
+echo '@@ enheter'; cat /sys/class/input/event2/device/name /sys/class/input/event3/device/name
+echo '@@ verktyg'; for v in tar dd stat find journalctl pidof grep; do command -v $v >/dev/null && echo $v; done
+echo '@@ program'; for v in systemd-run rm-ssh-over-wlan rsync wget evtest du ip; do command -v $v; done
+echo '@@ maps'; cat "/proc/$p/maps"
+echo '@@ viloskarm'; find /usr/share/remarkable -maxdepth 3 -type f -name '*.png'
+echo '@@ uppdatering'; grep -i -E '^[a-z]*update[a-z]*=' /home/root/.config/remarkable/xochitl.conf 2>/dev/null; systemctl is-enabled update-engine swupdate 2>&1
+echo '@@ somn'; ls /sys/power; cat /sys/power/state /sys/power/mem_sleep /sys/power/wake_lock 2>/dev/null; systemctl list-units --type=service --state=running --no-pager --plain --no-legend | cut -d' ' -f1
+echo '@@ nat'; ip -4 -o addr show 2>/dev/null; netstat -ltn 2>/dev/null
+echo '@@ wlan'; f=$(command -v rm-ssh-over-wlan) && head -n 60 "$f"
+echo '@@ disk'; df -k / /home; free -m
+exit 0""".replace("@MAPP@", MAPP)
 
 logg = logging.getLogger(__name__)
 
@@ -129,6 +150,25 @@ class Platta:
             elif handelse["stangd"] == oppet:
                 oppet = None
         return None if last else oppet
+
+    def os_version(self) -> str:
+        return self._kor("sed -n 's/^IMG_VERSION=//p' /etc/os-release").decode("utf-8", "replace").strip().strip('"')
+
+    def fakta(self) -> dict[str, str]:
+        """Plattfakta för plattprovet, sektion för sektion. Skriptet läser bara."""
+        delar = SEKTION.split(self._kor(FAKTA).decode("utf-8", "replace"))
+        return {namn: text.strip() for namn, text in zip(delar[1::2], delar[2::2])}
+
+    def storlekar(self, dokument_ids: Iterable[str]) -> dict[str, int]:
+        """Kibibyte per dokument: sidmappen och dokumentets filer."""
+        ids = [_giltigt(i) for i in dokument_ids]
+        ut = dict.fromkeys(ids, 0)
+        for omgang in _i_omgangar(ids):
+            svar = self._kor(f'cd {MAPP} || exit 1; for d in {omgang}; do du -sk "$d" "$d".* 2>/dev/null; done; exit 0')
+            for treff in map(DU_RAD.fullmatch, svar.decode("utf-8", "replace").splitlines()):
+                if treff and treff[2] in ut:
+                    ut[treff[2]] += int(treff[1])
+        return ut
 
     def _las_tar(self, kommando: str) -> dict[str, dict]:
         data = self._kor(kommando)

@@ -305,3 +305,13 @@ def test_animering_av_sparrat_dokument_nekas(tjanst, platta):
 def test_tom_sida_animeras_inte(tjanst):
     with pytest.raises(Nekad):
         tjanst.animera(FRI, 2, 5)
+
+
+def test_sidfiler_for_provet_ar_nyast_forst(tjanst, platta):
+    platta.stamplar = {(FRI, S1): "5-100", (ANDRA, S1): "5-900"}
+    assert tjanst.skrivna_sidfiler(1) == [platta.sidor[(ANDRA, S1)]]
+
+
+def test_sidfiler_for_provet_hamtar_aldrig_sparrat(tjanst, platta):
+    tjanst.skrivna_sidfiler(10)
+    assert not any(dok == JOBB for dok, _ in platta.begarda_sidor)

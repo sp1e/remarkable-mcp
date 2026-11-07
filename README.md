@@ -26,6 +26,7 @@ Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och 
 | `remarkable-blad` | Beslutsblad och orderbok för HK-47: `skapa`, `las`, `aktiva`, `order`, `order-klar <sida>` |
 | `remarkable-ritplatta` | Gör pennan till en Windows-penna med tryck och lutning. `--liggande` för liggande platta |
 | `remarkable-riddle` | Du skriver i boken `Riddle`, och Claude svarar med bläck på sidan. `kalibrera` mäter pennans axlar |
+| `remarkable-prov` | Kontrollerar plattfakta efter en OS-uppdatering och säger vilken funktion som går sönder. `--alla` läser alla sidor, `--runda` skriver bara nytt OS och fel, `--skriv` ritar ett märke i öppna `Riddle` |
 
 ## Så skriver projektet till plattan
 
