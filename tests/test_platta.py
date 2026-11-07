@@ -1,12 +1,13 @@
 """SSH-lagret. Fångar skrivande kommandon, injektion via id och trasiga tar-svar."""
 import io
 import json
+import socket
 import subprocess
 import tarfile
 
 import pytest
 
-from remarkable_mcp.platta import OgiltigtId, Platta, PlattanSvararInte, ssh_argv, valj_vard
+from remarkable_mcp.platta import OgiltigtId, Platta, PlattanSvararInte, ssh_argv, svarar, valj_vard
 
 DOK = "3d4e2bd7-4998-4556-8876-b95c0d4abb2c"
 SIDA = "9b1ad61b-9f81-4788-a918-a03b8b4bcd5c"
@@ -235,3 +236,42 @@ def test_ssh_binaren_gar_att_valja(monkeypatch):
 def test_utan_val_anvands_ssh_pa_path(monkeypatch):
     monkeypatch.delenv("REMARKABLE_SSH", raising=False)
     assert ssh_argv("10.11.99.1", "nyckel", "ls")[0] == "ssh"
+
+
+def test_emulatorns_port_far_egen_vardnyckel(monkeypatch):
+    """Emulatorn på en annan port är en annan enhet. Plattans nyckel från USB gäller inte där."""
+    monkeypatch.setenv("REMARKABLE_SSH_PORT", "2222")
+    argv = ssh_argv("127.0.0.1", "nyckel", "true")
+    assert argv[argv.index("-p") + 1] == "2222"
+    assert "HostKeyAlias=127.0.0.1:2222" in argv and "HostKeyAlias=10.11.99.1" not in argv
+
+
+def test_utan_port_anvands_22_och_plattans_nyckel(monkeypatch):
+    monkeypatch.delenv("REMARKABLE_SSH_PORT", raising=False)
+    argv = ssh_argv("10.11.99.1", "nyckel", "true")
+    assert "-p" not in argv and "HostKeyAlias=10.11.99.1" in argv
+
+
+def test_kontakten_provas_pa_vald_port(monkeypatch):
+    monkeypatch.setenv("REMARKABLE_SSH_PORT", "2222")
+    provade = []
+
+    class Uppkoppling:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def koppla(adress, timeout):
+        provade.append(adress)
+        return Uppkoppling()
+    monkeypatch.setattr(socket, "create_connection", koppla)
+    assert svarar("127.0.0.1")
+    assert provade == [("127.0.0.1", 2222)]
+
+
+def test_ogiltig_port_nekas(monkeypatch):
+    monkeypatch.setenv("REMARKABLE_SSH_PORT", "22; rm")
+    with pytest.raises(ValueError):
+        ssh_argv("127.0.0.1", "nyckel", "true")

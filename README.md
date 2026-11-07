@@ -132,6 +132,25 @@ sedan `remarkable-emulator laga <mapp>` en gång. Git på Windows utan symlänkr
 `emu/docker/units/*.wants` till textfiler, och då startar varken ssh, rmemud eller nätet. `laga` lägger in ett steg i
 `emu/docker/boot.sh` som gör om dem till länkar vid varje start, så lagningen följer med när emulatorn byggs om.
 
+Verktygen når emulatorn med `REMARKABLE_VARD=127.0.0.1`, `REMARKABLE_SSH_PORT=2222` och
+`REMARKABLE_SSH_NYCKEL=<paper-pure>\emu\.ppemu\id_ed25519`. En annan port än 22 får en egen post i known_hosts
+(`127.0.0.1:2222`), så plattans nyckel prövas aldrig mot emulatorn. Bygger du om emulatorn får den en ny nyckel:
+ta bort den gamla med `ssh-keygen -R 127.0.0.1:2222`. Emulatorn saknar plattans spärrade mapp, så sätt
+`REMARKABLE_SPARRADE_MAPPAR=-` där och bara där.
+
+### Demonen och knappen i emulatorn
+
+Provat 7 november 2026: `remarkable-demon installera` och `remarkable-riddle --demon` mot emulatorn, frågan "1+1="
+ritad med emulatorns penna och `/run/ab13-fraga` skapad för hand. Demonen tog bort filen inom två sekunder och
+Riddle skrev `Svar: skrivet`. Tre saker skiljer emulatorn från plattan:
+
+- Pennan är `event1` och beröringen `event2` (plattan: `event2` och `event3`). Demonen läser därför enheternas namn i
+  `/sys/class/input/event*/device/name` och faller tillbaka på plattans nummer.
+- Demonen läser rmemuds FIFO:er, och en FIFO öppnas först när den får en skrivare. Demonen startar alltså först när
+  pennan och ett finger har rört skärmen en gång.
+- Emulatorn tar inte emot skrivningar till indataenheterna, så Riddles svar syns inte som bläck där. Det steget
+  provas på plattan.
+
 ## Så skriver projektet till plattan
 
 Servern och `Platta` kör bara läskommandon. Två vägar skriver, och ingen av dem rör `xochitl`-filerna direkt:

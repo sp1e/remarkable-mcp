@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -152,10 +154,19 @@ func TestPumpenSkickarBlockSomRamar(t *testing.T) {
 }
 
 func TestSkrivfelAvslutar(t *testing.T) {
-	ramar := make(chan ram, 1)
-	ramar <- ram{typBok, nil}
-	if err := skrivRamar(trasig{}, ramar); err == nil {
+	ingen := filepath.Join(t.TempDir(), "ingen")
+	err := lyssna(trasig{}, nil, ingen, func() string { return "" }, time.Millisecond, 5*time.Second)
+	if err == nil {
 		t.Fatal("skrivfel gav inget fel")
+	}
+}
+
+func TestStangdEnhetAvslutar(t *testing.T) {
+	ingen := filepath.Join(t.TempDir(), "ingen")
+	kallor := map[byte]io.Reader{typPenna: strings.NewReader("")}
+	err := lyssna(io.Discard, kallor, ingen, func() string { return "" }, time.Second, 5*time.Second)
+	if err == nil || !strings.Contains(err.Error(), "stängdes") {
+		t.Fatalf("err = %v", err)
 	}
 }
 
@@ -192,5 +203,77 @@ func TestKnappenTasEnGang(t *testing.T) {
 func TestKnappfilenLiggerITmpfs(t *testing.T) {
 	if !strings.HasPrefix(knappfil, "/run/") || typKnapp != 4 {
 		t.Fatalf("knappfil %q, typ %d", knappfil, typKnapp)
+	}
+}
+
+// Lyssningsslingan, inte bara hjälpfunktionen: utan anropet i slingan når trycket aldrig datorn.
+func TestLyssnaSkickarKnappenEnGang(t *testing.T) {
+	fil := filepath.Join(t.TempDir(), "ab13-fraga")
+	if err := os.WriteFile(fil, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	penna, _ := io.Pipe()
+	beroring, _ := io.Pipe()
+	var ut bytes.Buffer
+	kallor := map[byte]io.Reader{typPenna: penna, typBeroring: beroring}
+	err := lyssna(&ut, kallor, fil, func() string { return bokA }, 10*time.Millisecond, 300*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	knappar, bocker := 0, 0
+	for data := ut.Bytes(); len(data) >= 3; {
+		langd := int(binary.LittleEndian.Uint16(data[1:3]))
+		switch data[0] {
+		case typKnapp:
+			knappar++
+		case typBok:
+			bocker++
+		}
+		data = data[3+langd:]
+	}
+	if knappar != 1 || bocker == 0 {
+		t.Fatalf("knappramar %d, bokramar %d", knappar, bocker)
+	}
+	if _, err := os.Stat(fil); !os.IsNotExist(err) {
+		t.Fatal("knappfilen ska vara borttagen")
+	}
+}
+
+func sysTrad(t *testing.T, namn map[string]string) string {
+	t.Helper()
+	rot := t.TempDir()
+	for enhet, text := range namn {
+		mapp := filepath.Join(rot, enhet, "device")
+		if err := os.MkdirAll(mapp, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(mapp, "name"), []byte(text+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return rot
+}
+
+func TestEnheternaHittasEfterNamnPaPlattan(t *testing.T) {
+	rot := sysTrad(t, map[string]string{"event1": "hall", "event2": "Elan marker input", "event3": "Elan touch input"})
+	penna, beroring := hittaEnheter(rot)
+	if penna != "/dev/input/event2" || beroring != "/dev/input/event3" {
+		t.Fatalf("penna %q, beröring %q", penna, beroring)
+	}
+}
+
+// Emulatorn numrerar annorlunda: pennan är event1 och beröringen event2.
+func TestEnheternaHittasEfterNamnIEmulatorn(t *testing.T) {
+	rot := sysTrad(t, map[string]string{"event0": "pwrkey", "event1": "Elan marker input", "event2": "Elan touchscreen"})
+	penna, beroring := hittaEnheter(rot)
+	if penna != "/dev/input/event1" || beroring != "/dev/input/event2" {
+		t.Fatalf("penna %q, beröring %q", penna, beroring)
+	}
+}
+
+func TestOkandaNamnGerPlattansEnheter(t *testing.T) {
+	penna, beroring := hittaEnheter(filepath.Join(t.TempDir(), "saknas"))
+	if penna != enhetPenna || beroring != enhetBeroring {
+		t.Fatalf("penna %q, beröring %q", penna, beroring)
 	}
 }

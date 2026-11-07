@@ -30,6 +30,9 @@ const (
 	enhetBeroring = "/dev/input/event3"
 	vakenlas      = "/sys/power/wake_lock"
 	knappfil      = "/run/ab13-fraga" // Knappen "Fråga Claude" skapar filen; tmpfs, borta vid omstart.
+	sysInput      = "/sys/class/input"
+	namnPenna     = "Elan marker input"
+	namnBeroring  = "Elan touch" // "Elan touch input" på plattan, "Elan touchscreen" i emulatorn.
 
 	storlekPost  = 24
 	evKey        = 1
@@ -226,15 +229,6 @@ func pump(r io.Reader, typ byte, ramar chan<- ram) {
 	}
 }
 
-func skrivRamar(ut io.Writer, ramar <-chan ram) error {
-	for r := range ramar {
-		if _, err := ut.Write(r.bytes()); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func vakenRad() string {
 	return fmt.Sprintf("ab13 %d", lasetsTid.Nanoseconds())
 }
@@ -262,35 +256,74 @@ func korLyssna(argument []string) error {
 	if err := val.Parse(argument); err != nil {
 		return err
 	}
-	ramar := make(chan ram, 256)
-	for typ, enhet := range map[byte]string{typPenna: enhetPenna, typBeroring: enhetBeroring} {
+	penna, beroring := hittaEnheter(sysInput)
+	kallor := map[byte]io.Reader{}
+	for typ, enhet := range map[byte]string{typPenna: penna, typBeroring: beroring} {
 		fil, err := os.Open(enhet)
 		if err != nil {
 			return err
 		}
+		kallor[typ] = fil
+	}
+	if *vaken {
+		go hallVaken()
+	}
+	return lyssna(os.Stdout, kallor, knappfil, lasBok, bevaka, time.Duration(*tak)*time.Second)
+}
+
+// hittaEnheter läser enheternas namn, eftersom emulatorn numrerar dem annorlunda än plattan.
+// Hittas inget namn gäller plattans nummer, som är mätta på 3.29.
+func hittaEnheter(sys string) (penna, beroring string) {
+	penna, beroring = enhetPenna, enhetBeroring
+	mappar, _ := filepath.Glob(filepath.Join(sys, "event*"))
+	for _, mapp := range mappar {
+		namn, err := os.ReadFile(filepath.Join(mapp, "device", "name"))
+		if err != nil {
+			continue
+		}
+		enhet := "/dev/input/" + filepath.Base(mapp)
+		switch text := strings.TrimSpace(string(namn)); {
+		case text == namnPenna:
+			penna = enhet
+		case strings.HasPrefix(text, namnBeroring):
+			beroring = enhet
+		}
+	}
+	return penna, beroring
+}
+
+// lyssna skickar ramar till datorn tills taket nås, en enhet stängs eller skrivningen misslyckas.
+func lyssna(ut io.Writer, kallor map[byte]io.Reader, knapp string, bok func() string, intervall, tak time.Duration) error {
+	ramar := make(chan ram, 256)
+	stangd := make(chan byte, len(kallor))
+	for typ, kalla := range kallor {
 		go func() {
-			pump(fil, typ, ramar)
-			fmt.Fprintln(os.Stderr, "enheten stängdes:", enhet)
-			os.Exit(1)
+			pump(kalla, typ, ramar)
+			stangd <- typ
 		}()
 	}
 	go func() {
 		for {
-			ramar <- ram{typBok, []byte(lasBok())}
-			if knappTryckt(knappfil) {
+			ramar <- ram{typBok, []byte(bok())}
+			if knappTryckt(knapp) {
 				ramar <- ram{typKnapp, nil}
 			}
-			time.Sleep(bevaka)
+			time.Sleep(intervall)
 		}
 	}()
-	if *vaken {
-		go hallVaken()
+	slut := time.After(tak)
+	for {
+		select {
+		case r := <-ramar:
+			if _, err := ut.Write(r.bytes()); err != nil {
+				return err
+			}
+		case typ := <-stangd:
+			return fmt.Errorf("en indataenhet stängdes (ramtyp %d)", typ)
+		case <-slut:
+			return nil
+		}
 	}
-	go func() {
-		time.Sleep(time.Duration(*tak) * time.Second)
-		os.Exit(0)
-	}()
-	return skrivRamar(os.Stdout, ramar)
 }
 
 type vantande struct {

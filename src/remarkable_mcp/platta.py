@@ -87,16 +87,32 @@ def _i_omgangar(poster: list[str]) -> Iterable[str]:
         yield " ".join(poster[start:start + MAX_FILER_PER_ANROP])
 
 
+def ssh_port() -> int:
+    """REMARKABLE_SSH_PORT pekar ut emulatorn (2222). Plattan själv svarar alltid på 22."""
+    text = os.environ.get("REMARKABLE_SSH_PORT", "").strip()
+    if not text:
+        return SSH_PORT
+    if not text.isdigit() or not 0 < int(text) < 65536:
+        raise ValueError(f"REMARKABLE_SSH_PORT ska vara ett portnummer, inte {text!r}.")
+    return int(text)
+
+
 def ssh_argv(vard: str, nyckel: str, kommando: str) -> list[str]:
-    """HostKeyAlias: varje adress prövas mot nyckeln från USB, så att en annan enhet på nätet nekas."""
+    """HostKeyAlias: varje adress prövas mot nyckeln från USB, så att en annan enhet på nätet nekas.
+
+    En annan port är en annan enhet, emulatorn, och får en egen post i known_hosts.
+    """
+    port = ssh_port()
+    alias = USB_VARD if port == SSH_PORT else f"{vard}:{port}"
     return [os.environ.get("REMARKABLE_SSH", "ssh"), "-F", "none", "-i", nyckel, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
             "-o", "ConnectTimeout=6", "-o", "StrictHostKeyChecking=accept-new",
-            "-o", f"HostKeyAlias={USB_VARD}", f"root@{vard}", kommando]
+            *([] if port == SSH_PORT else ["-p", str(port)]),
+            "-o", f"HostKeyAlias={alias}", f"root@{vard}", kommando]
 
 
 def svarar(vard: str) -> bool:
     try:
-        with socket.create_connection((vard, SSH_PORT), timeout=KONTAKT_S):
+        with socket.create_connection((vard, ssh_port()), timeout=KONTAKT_S):
             return True
     except OSError:
         return False
