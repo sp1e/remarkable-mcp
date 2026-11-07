@@ -16,6 +16,7 @@ from remarkable_mcp.demon import (
     matning,
     miljo_for_bygge,
     start_pennlogg,
+    stoppa,
 )
 from remarkable_mcp.animering import animerad_svg, tider_for_strecken
 from test_tjanst import FRI, JOBB, FalskPlatta
@@ -111,6 +112,17 @@ def test_pennloggen_startas_med_tak_och_utan_bestaende_andring():
 def test_pennloggen_nekar_ogiltiga_id():
     with pytest.raises(ValueError):
         start_pennlogg(Kommandoplatta().kor, ["x; reboot"])
+
+
+def test_stoppa_anvander_killall_som_finns_pa_plattan():
+    platta = Kommandoplatta()
+    stoppa(platta.kor)
+    assert "pkill" not in platta.kommandon[0] and "killall ab13" in platta.kommandon[0]
+
+
+def test_stoppa_sager_till_nar_demonen_lever_kvar():
+    with pytest.raises(RuntimeError, match="79759"):
+        stoppa(Kommandoplatta(b"79759\n").kor)
 
 
 def test_pennloggen_kraver_nagot_att_logga():

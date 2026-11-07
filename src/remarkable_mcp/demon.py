@@ -127,7 +127,10 @@ def start_pennlogg(kor: Callable[[str], bytes], tillatna: Iterable[str]) -> None
 
 
 def stoppa(kor: Callable[[str], bytes]) -> None:
-    kor("systemctl stop ab13-pennlogg 2>/dev/null; pkill -x ab13; exit 0")
+    """Plattan har killall men inte pkill. Lever demonen kvar efteråt säger vi det i stället för att tiga."""
+    kvar = kor("systemctl stop ab13-pennlogg 2>/dev/null; killall ab13 2>/dev/null; sleep 1; pidof ab13; exit 0")
+    if kvar.strip():
+        raise RuntimeError(f"AB13 lever kvar på plattan (pid {kvar.decode('ascii', 'replace').strip()}).")
 
 
 def main() -> int:
