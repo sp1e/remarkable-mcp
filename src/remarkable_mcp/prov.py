@@ -25,7 +25,7 @@ from remarkable_mcp.penna import Pennskrivare, drag_som_paket, las_kalibrering
 from remarkable_mcp.platta import LOGGHANDELSE, Platta, PlattanSvararInte
 from remarkable_mcp.rendering import HOJD, OlasbarSida, las_streck
 from remarkable_mcp.riddle import KAL_FORSOK, KAL_MARKE, KAL_VANTA_S, MARGINAL, valj_bok
-from remarkable_mcp.server import datamapp, las_sparrade, ssh_nyckel, vard
+from remarkable_mcp.server import datamapp, las_sparrade, ssh_nyckel, usb_vard, vard, vardar
 from remarkable_mcp.tjanst import Anteckningar, Nekad
 
 TESTAD_OS = "3.29.1.0"
@@ -295,9 +295,9 @@ def main() -> int:
     miljo = os.environ
     data, adress, nyckel = datamapp(miljo), vard(miljo), ssh_nyckel(miljo)
     sparrade = las_sparrade(miljo)
-    platta = Platta.over_ssh(adress, nyckel)
+    platta = Platta.over_ssh(vardar(miljo), nyckel)
     tjanst = Anteckningar(platta, Textlager(data / "prov" / "texter.json"), sparrade, data)
-    webb = partial(webb_svarar, adress)
+    webb = partial(webb_svarar, usb_vard(miljo))
     try:
         if argument.skriv:
             return _skriv(platta, tjanst, data / "penna.json", partial(Pennskrivare, adress, nyckel))

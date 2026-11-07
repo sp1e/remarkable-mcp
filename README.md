@@ -1,6 +1,6 @@
 # remarkable-mcp
 
-Lokal MCP-server och några kommandon för en reMarkable ansluten med USB. Din egen Claude läser handskrivna
+Lokal MCP-server och några kommandon för en reMarkable som nås över USB eller Wi-Fi. Din egen Claude läser handskrivna
 anteckningar och PDF:er, och kan lägga dokument på plattan eller svara med bläck. Inget moln och inget
 Connect-abonnemang behövs.
 
@@ -81,15 +81,28 @@ uv sync
 ```
 
 ```bash
-claude mcp add --scope user remarkable --env REMARKABLE_SPARRADE_MAPPAR="Jobb" -- "<repo>\.venv\Scripts\python.exe" -m remarkable_mcp.server
+claude mcp add --scope local remarkable --env REMARKABLE_SPARRADE_MAPPAR="Jobb" -- "<repo>\.venv\Scripts\python.exe" -m remarkable_mcp.server
 ```
+
+Kör kommandot i repomappen. `--scope local` gör servern synlig bara i sessioner som startas där, så att andra Claude-konton
+på samma dator inte når plattan.
+
+## Wi-Fi
+
+1. Kör `rm-ssh-over-wlan on` på plattan och ge den en fast adress i routern.
+2. Sätt `REMARKABLE_WLAN_VARD` till adressen i registreringen.
+
+Varje anrop prövar USB först och Wi-Fi sedan. Adressen prövas mot plattans nyckel från USB, så en annan enhet på samma
+adress nekas. Uppladdning, och därmed beslutsbladet, kräver fortfarande kabel. En sovande platta svarar inte på Wi-Fi.
+Kör `rm-ssh-over-wlan off` innan du tar plattan till ett annat nät.
 
 ## Inställningar
 
 | Miljövariabel | Betydelse | Standard |
 |---|---|---|
 | `REMARKABLE_SPARRADE_MAPPAR` | Kommaseparerade mappar som aldrig öppnas, eller `-` för ingen spärr. Hittas en mapp inte på plattan nekas alla anrop. | Krävs |
-| `REMARKABLE_VARD` | Plattans adress | `10.11.99.1` |
+| `REMARKABLE_VARD` | Plattans adress över USB | `10.11.99.1` |
+| `REMARKABLE_WLAN_VARD` | Plattans adress över Wi-Fi, prövas efter USB | ingen |
 | `REMARKABLE_SSH_NYCKEL` | Privat nyckel | `~/.ssh/remarkable_ed25519` |
 | `REMARKABLE_DATA` | Mapp för sparad text, cache, kalibrering och utkorg | `~/.remarkable-mcp` |
 

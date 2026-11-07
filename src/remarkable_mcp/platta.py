@@ -9,11 +9,15 @@ import io
 import json
 import logging
 import re
+import socket
 import subprocess
 import tarfile
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 
 MAPP = "/home/root/.local/share/remarkable/xochitl"
+USB_VARD = "10.11.99.1"
+SSH_PORT = 22
+KONTAKT_S = 1.5
 TIDSGRANS_S = 120
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 FILNAMN = re.compile(rf"(?:\./)?({UUID.pattern})\.(metadata|content)")
@@ -72,9 +76,25 @@ def _i_omgangar(poster: list[str]) -> Iterable[str]:
 
 
 def ssh_argv(vard: str, nyckel: str, kommando: str) -> list[str]:
+    """HostKeyAlias: varje adress prövas mot nyckeln från USB, så att en annan enhet på nätet nekas."""
     return ["ssh", "-F", "none", "-i", nyckel, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
             "-o", "ConnectTimeout=6", "-o", "StrictHostKeyChecking=accept-new",
-            f"root@{vard}", kommando]
+            "-o", f"HostKeyAlias={USB_VARD}", f"root@{vard}", kommando]
+
+
+def svarar(vard: str) -> bool:
+    try:
+        with socket.create_connection((vard, SSH_PORT), timeout=KONTAKT_S):
+            return True
+    except OSError:
+        return False
+
+
+def valj_vard(vardar: Sequence[str], kontakt: Callable[[str], bool] = svarar) -> str:
+    """Första adressen som svarar. Svarar ingen blir det den första, så att felet blir plattans vanliga."""
+    if len(vardar) == 1:
+        return vardar[0]
+    return next((vard for vard in vardar if kontakt(vard)), vardar[0])
 
 
 class Platta:
@@ -82,16 +102,20 @@ class Platta:
         self._kor = kor
 
     @classmethod
-    def over_ssh(cls, vard: str, nyckel: str) -> "Platta":
+    def over_ssh(cls, vard: str | Sequence[str], nyckel: str, kontakt: Callable[[str], bool] = svarar) -> "Platta":
+        """Adressen väljs vid varje anrop, eftersom kabeln kan komma och gå medan servern kör."""
+        vardar = [vard] if isinstance(vard, str) else list(vard)
+
         def kor(kommando: str) -> bytes:
+            aktuell = valj_vard(vardar, kontakt)
             try:
-                return subprocess.run(ssh_argv(vard, nyckel, kommando), capture_output=True,
+                return subprocess.run(ssh_argv(aktuell, nyckel, kommando), capture_output=True,
                                       stdin=subprocess.DEVNULL, check=True,
                                       timeout=TIDSGRANS_S).stdout
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as fel:
-                logg.warning("SSH mot %s misslyckades: %s", vard, type(fel).__name__)
+                logg.warning("SSH mot %s misslyckades: %s", aktuell, type(fel).__name__)
                 raise PlattanSvararInte(
-                    "Kunde inte nå plattan. Kontrollera att den är vaken och ansluten med USB."
+                    "Kunde inte nå plattan. Kontrollera att den är vaken och nås över USB eller Wi-Fi."
                 ) from fel
         return cls(kor)
 

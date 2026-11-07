@@ -12,8 +12,8 @@ from remarkable_mcp.platta import PlattanSvararInte
 TYPER = {".pdf": "application/pdf", ".epub": "application/epub+zip"}
 MAX_UPPLADDNING = 100 * 1024 * 1024
 TIDSGRANS_S = 180
-HJALP = ("USB-webben svarar inte. Slå på den på plattan under Settings > Storage > USB web interface "
-         "och kontrollera att plattan är vaken och ansluten med USB.")
+HJALP = ("USB-webben svarar inte. Uppladdning kräver kabel, också när plattan nås över Wi-Fi. Slå på webben "
+         "under Settings > Storage > USB web interface och kontrollera att plattan är vaken och ansluten med USB.")
 
 logg = logging.getLogger(__name__)
 
