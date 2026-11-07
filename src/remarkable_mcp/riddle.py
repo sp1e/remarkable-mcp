@@ -130,6 +130,10 @@ class Vakt:
             self._borta = nu
         self._nara = nara
 
+    def knapp(self) -> None:
+        """Knappen "Fråga Claude" skickar det som står, som suddet i hörnet."""
+        self._skicka = bool(self._drag)
+
     def _rensa(self) -> None:
         self._drag.clear()
         self._samlar = False
@@ -455,6 +459,8 @@ def _hantera(handelse: tuple[str, bytes], tolk: Penntolk, vakt: Vakt, nu: float)
         vakt.beroring(nu)
     elif namn == "bok":
         vakt.bok(bool(data))
+    elif namn == "knapp":
+        vakt.knapp()
     return namn != "slut"
 
 

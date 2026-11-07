@@ -57,6 +57,10 @@ på plattan, och kräver Go på datorn. Ingen tjänst installeras och rot-partit
   först när nästa avläsning visar samma bok, och loggen rymmer högst 8 MiB per dokument. Med loggen och kalibreringen
   får `remarkable_animera` din takt, om minst 80 % av dragen går att para ihop.
 - `remarkable-demon stoppa` stoppar pennloggen och alla demonprocesser.
+- Knappen "Fråga Claude" (`xovi/fragaClaude.qmd`) skapar `/run/ab13-fraga`. Demonen tar bort filen inom två sekunder
+  och Riddle skickar det som står på sidan, som suddet i hörnet. Knappen kräver Xovi med `qt-resource-rebuilder` och
+  `qt-command-executor` från asivery/rm-xovi-extensions, och den är oprovad. Utan Xovi går samma signal att ge med
+  `touch /run/ab13-fraga` över SSH.
 
 Demonen läser indataenheterna och skriver aldrig till dem. Riddle utan `--demon` använder vägen med två `cat`-processer.
 

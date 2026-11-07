@@ -175,3 +175,22 @@ func TestVakenlaseRadHarUtgang(t *testing.T) {
 		t.Fatalf("rad = %q", rad)
 	}
 }
+
+func TestKnappenTasEnGang(t *testing.T) {
+	fil := filepath.Join(t.TempDir(), "ab13-fraga")
+	if knappTryckt(fil) {
+		t.Fatal("ingen fil gav tryck")
+	}
+	if err := os.WriteFile(fil, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !knappTryckt(fil) || knappTryckt(fil) {
+		t.Fatal("trycket ska räknas en gång")
+	}
+}
+
+func TestKnappfilenLiggerITmpfs(t *testing.T) {
+	if !strings.HasPrefix(knappfil, "/run/") || typKnapp != 4 {
+		t.Fatalf("knappfil %q, typ %d", knappfil, typKnapp)
+	}
+}

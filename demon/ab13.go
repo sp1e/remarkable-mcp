@@ -24,10 +24,12 @@ const (
 	typPenna    byte = 1
 	typBeroring byte = 2
 	typBok      byte = 3
+	typKnapp    byte = 4
 
 	enhetPenna    = "/dev/input/event2"
 	enhetBeroring = "/dev/input/event3"
 	vakenlas      = "/sys/power/wake_lock"
+	knappfil      = "/run/ab13-fraga" // Knappen "Fråga Claude" skapar filen; tmpfs, borta vid omstart.
 
 	storlekPost  = 24
 	evKey        = 1
@@ -248,6 +250,11 @@ func hallVaken() {
 	}
 }
 
+// knappTryckt tar bort filen, så att ett tryck räknas en gång.
+func knappTryckt(fil string) bool {
+	return os.Remove(fil) == nil
+}
+
 func korLyssna(argument []string) error {
 	val := flag.NewFlagSet("lyssna", flag.ExitOnError)
 	tak := val.Int("tak-s", standardTak, "avslutar efter så många sekunder")
@@ -270,6 +277,9 @@ func korLyssna(argument []string) error {
 	go func() {
 		for {
 			ramar <- ram{typBok, []byte(lasBok())}
+			if knappTryckt(knappfil) {
+				ramar <- ram{typKnapp, nil}
+			}
 			time.Sleep(bevaka)
 		}
 	}()

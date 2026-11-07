@@ -11,6 +11,7 @@ from remarkable_mcp.demon import (
     Ramtolk,
     TYP_BEROERING,
     TYP_BOK,
+    TYP_KNAPP,
     TYP_PENNA,
     bygg_argv,
     matning,
@@ -24,7 +25,8 @@ from remarkable_mcp.lager import Textlager
 from remarkable_mcp.penna import Kalibrering, Pennlage, spara_kalibrering
 from remarkable_mcp.platta import OgiltigtId, Platta
 from remarkable_mcp.rendering import las_streck
-from remarkable_mcp.riddle import Riddle, Vakt
+from remarkable_mcp.riddle import Riddle, Vakt, _hantera
+from remarkable_mcp.penna import Penntolk
 from remarkable_mcp.tjanst import Anteckningar, Nekad
 
 BOK = "ec21bf8d-eeac-445d-ad6f-0ba9168d3359"
@@ -67,6 +69,27 @@ def test_penna_och_beroring_nar_vakterna():
     handelser, penna, beroring = _matning(ram(TYP_PENNA, b"p"), ram(TYP_BEROERING, b"b"))
     assert handelser == [("penna", b"p"), ("beroring", b"b"), ("slut", b"")]
     assert penna == [b"p"] and beroring == [b"b"]
+
+
+def test_knappen_nar_vakten():
+    assert _matning(ram(TYP_KNAPP, b""))[0] == [("knapp", b""), ("slut", b"")]
+
+
+def test_knappen_skickar_frågan_utan_paus():
+    vakt = Vakt()
+    vakt.bok(True)
+    vakt.penna(_lage(4000, 3000), 1.0)
+    vakt.penna(_lage(4000, 3000, nere=False), 1.1)
+    assert vakt.redo(1.2) is None
+    _hantera(("knapp", b""), Penntolk(), vakt, 1.2)
+    assert vakt.redo(1.3) == [[(4000, 3000)]]
+
+
+def test_knappen_utan_bläck_skickar_inget():
+    vakt = Vakt()
+    vakt.bok(True)
+    vakt.knapp()
+    assert vakt.redo(10.0) is None
 
 
 def test_bruten_strom_ger_slut():

@@ -22,7 +22,7 @@ from remarkable_mcp.server import bygg_tjanst, datamapp, ssh_nyckel, vard
 
 MAPP = "/home/root/ab13"
 BIN = f"{MAPP}/ab13"
-TYP_PENNA, TYP_BEROERING, TYP_BOK = 1, 2, 3
+TYP_PENNA, TYP_BEROERING, TYP_BOK, TYP_KNAPP = 1, 2, 3, 4
 HUVUD = struct.Struct("<BH")
 LASBLOCK = 4096
 TAK_S = 12 * 3600
@@ -67,6 +67,8 @@ def matning(block: Iterable[bytes], bok_id: str, koa: queue.Queue,
                     koa.put(("beroring", innehall))
                 elif typ == TYP_BOK:
                     koa.put(("bok", b"1" if innehall == bok_id.encode("ascii") else b""))
+                elif typ == TYP_KNAPP:
+                    koa.put(("knapp", b""))
     except OSError as fel:
         logg.warning("Demonens ström bröts: %s", fel)
     koa.put(("slut", b""))
