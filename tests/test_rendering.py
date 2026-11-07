@@ -8,7 +8,7 @@ from rmscene import CrdtId
 from rmscene import scene_items as si
 
 from rm_fabrik import Lager, linje, rm_fil
-from remarkable_mcp.rendering import OlasbarSida, farg, las_streck, rendera
+from remarkable_mcp.rendering import Bakgrund, OlasbarSida, farg, las_streck, rendera
 
 MITTEN_X = 702  # plattans x=0 ligger mitt på den 1404 breda sidan
 
@@ -146,7 +146,7 @@ def test_svart_overstrykning_blir_ljusgra():
 
 
 def test_bakgrund_visas_under_strecken():
-    bakgrund = Image.new("RGB", (1324, 1872), (200, 200, 200))
+    bakgrund = Bakgrund(Image.new("RGB", (1324, 1872), (200, 200, 200)), 1324, 1872)
     img = rgb(rm_fil(Lager([linje(0, 100, 100, 100)])), bakgrund)
     assert img.size == (1404, 1872)
     assert img.getpixel((10, 500)) == (255, 255, 255)
@@ -155,7 +155,15 @@ def test_bakgrund_visas_under_strecken():
 
 
 def test_tom_sida_med_bakgrund_ar_inte_tom():
-    assert not rendera(b"", Image.new("RGB", (100, 100))).tom
+    assert not rendera(b"", Bakgrund(Image.new("RGB", (100, 100)), 100, 100)).tom
+
+
+def test_bakgrund_fyller_sin_yta_i_rm_enheter():
+    bakgrund = Bakgrund(Image.new("RGB", (100, 100), (200, 200, 200)), 2000, 4000)
+    img = rgb(rm_fil(Lager([linje(0, 1900, 900, 1900, bredd=80)])), bakgrund)
+    assert img.size == (1000, 2000)
+    assert img.getpixel((5, 5)) == (200, 200, 200)
+    assert img.getpixel((900, 950)) == (0, 0, 0)
 
 
 def test_las_streck_ger_skrivordning():

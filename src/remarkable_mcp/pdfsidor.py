@@ -1,20 +1,23 @@
-"""Ritar en PDF-sida i plattans skala, så att handskriften hamnar rätt ovanpå."""
+"""Ritar en PDF-sida i .rm-filens enheter, så att handskriften hamnar rätt ovanpå."""
 from __future__ import annotations
 
 import pypdfium2
-from PIL import Image
 
-from remarkable_mcp.rendering import BREDD, HOJD, OlasbarSida
+from remarkable_mcp.rendering import MAX_RITYTA, Bakgrund, OlasbarSida
+
+ENHETER_PER_PUNKT = 226 / 72  # Mätt på platten: 1620 x 2160 punkter ger 5085 x 6780 enheter.
 
 
-def pdfsida(pdf: bytes, index: int) -> Image.Image:
-    """Sidan anpassad till skärmen, som plattan visar den. En bildpunkt motsvarar en enhet i .rm-filen."""
+def pdfsida(pdf: bytes, index: int) -> Bakgrund:
+    """Sidan och dess yta. Bilden får längsta sida högst MAX_RITYTA, så att en jättesida inte fyller minnet."""
     try:
         dokument = pypdfium2.PdfDocument(pdf)
         try:
             sida = dokument[index]
             bredd, hojd = sida.get_size()
-            return sida.render(scale=min(BREDD / bredd, HOJD / hojd)).to_pil().convert("RGB")
+            skala = min(ENHETER_PER_PUNKT, MAX_RITYTA / max(bredd, hojd))
+            bild = sida.render(scale=skala).to_pil().convert("RGB")
+            return Bakgrund(bild, bredd * ENHETER_PER_PUNKT, hojd * ENHETER_PER_PUNKT)
         finally:
             dokument.close()
     except (pypdfium2.PdfiumError, IndexError, ValueError, ZeroDivisionError) as fel:

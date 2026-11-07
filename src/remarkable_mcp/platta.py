@@ -18,7 +18,10 @@ TIDSGRANS_S = 120
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 FILNAMN = re.compile(rf"(?:\./)?({UUID.pattern})\.(metadata|content)")
 SIDFIL = re.compile(rf"\./({UUID.pattern})/({UUID.pattern})\.rm (\d+) (\d+)")
-OPPEN_FIL = re.compile(rf"xochitl/({UUID.pattern})[/.]")
+LOGGHANDELSE = re.compile(rf"Opening document in unlocked mode: (?P<oppnad>{UUID.pattern})"
+                          rf"|worker on (?P<stangd>{UUID.pattern}) now exiting"
+                          r"|lock changed: (?P<last>true|false)")
+LOGGRADER = 2000
 MAX_FILER_PER_ANROP = 200
 MAX_FILSTORLEK = 16 * 1024 * 1024
 BLOCK = 1024 * 1024
@@ -113,10 +116,19 @@ class Platta:
         return ut
 
     def oppet_dokument(self) -> str | None:
-        """Dokumentet som appen har öppet just nu, eller None när det inte går att avgöra."""
-        svar = self._kor("ls -l /proc/$(pidof xochitl)/fd 2>/dev/null").decode("utf-8", "replace")
-        ids = set(OPPEN_FIL.findall(svar))
-        return ids.pop() if len(ids) == 1 else None
+        """Dokumentet som appen visar enligt sin egen logg. None bakom låsskärmen och när inget är öppet."""
+        svar = self._kor(f"p=$(pidof xochitl) && journalctl -b _PID=$p -o cat --no-pager -n {LOGGRADER} 2>/dev/null "
+                         "| grep -E 'Opening document in|now exiting|lock changed'").decode("utf-8", "replace")
+        oppet: str | None = None
+        last = False
+        for handelse in LOGGHANDELSE.finditer(svar):
+            if handelse["oppnad"]:
+                oppet = handelse["oppnad"]
+            elif handelse["last"]:
+                last = handelse["last"] == "true"
+            elif handelse["stangd"] == oppet:
+                oppet = None
+        return None if last else oppet
 
     def _las_tar(self, kommando: str) -> dict[str, dict]:
         data = self._kor(kommando)

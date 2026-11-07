@@ -4,7 +4,8 @@ Lokal MCP-server och några kommandon för en reMarkable ansluten med USB. Din e
 anteckningar och PDF:er, och kan lägga dokument på plattan eller svara med bläck. Inget moln och inget
 Connect-abonnemang behövs.
 
-Läsning är provad på Paper Pure med OS 3.29.1.0 och `rmscene` 0.8.0. Se [Provat på plattan](#provat-på-plattan).
+Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och `rmscene` 0.8.0. Se
+[Provat på plattan](#provat-på-plattan).
 
 ## Verktyg
 
@@ -37,7 +38,7 @@ Servern och `Platta` kör bara läskommandon. Två vägar skriver, och ingen av 
 ## Riddle
 
 1. Skapa en anteckningsbok som heter `Riddle` och öppna den.
-2. Kör `remarkable-riddle kalibrera` och stäng boken när märkena syns, så att plattan sparar sidan.
+2. Kör `remarkable-riddle kalibrera`. Plattan sparar märkena inom en halv minut, och boken får vara öppen.
 3. Kör `remarkable-riddle`, öppna boken, skriv och lyft pennan ur räckhåll.
 
 Efter 6 sekunders tystnad får din lokala Claude en bild av strecken, utan verktyg, MCP-servrar, instruktioner
@@ -52,6 +53,7 @@ och minne, i en tom mapp. Svaret skrivs under det du skrev.
   medan Claude tänker väntar svaret in dig.
 - Utan kalibrering eller utan plats på sidan blir svaret en PDF via USB-webben.
 - En trasig `penna.json` stoppar skriptet, så att pennan aldrig ritar på fel plats.
+- Appens verktygsfält tar drag som börjar närmare vänsterkanten än 113 bildpunkter. Riddle håller 160.
 
 ## Krav
 
@@ -84,18 +86,28 @@ claude mcp add --scope user remarkable --env REMARKABLE_SPARRADE_MAPPAR="Jobb" -
 - Lager ankrade i skriven text placeras ungefärligt i höjdled.
 - EPUB läses inte.
 - Lutning är det som avslöjar en riktig penna under Riddles skrivning. Ger pennan ingen lutning blandas strecken.
+- Servern tog 13 till 42 s att starta när datorn gick på 100 % CPU, nära MCP:s gräns på 30 s.
 
 ## Provat på plattan
 
-Allt har enhetstester mot testdubbletter. Det här är ännu inte provat på en riktig platta:
+Mätt 2026-11-07 på Paper Pure med OS 3.29.1.0:
 
-- `redir`, `.content`-fälten för PDF och PDF-skalan mot plattans tumnaglar
-- `stat -c` med `find -exec` och `dd` med `ibs` och `obs` i BusyBox
-- Vilket dokument appen har öppet: `oppet_dokument` läser `/proc/<pid>/fd`. Ger den inget svarar Riddle aldrig.
-- Om en riktig penna alltid ger lutningshändelser
-- Pennans axlar, injektion av drag och USB-webben
+- Läsning: 30 av 30 sidor i 15 dokument utan fel. Den spärrade mappen syntes inte, och en spärrad sida nekades.
+- `redir` och `.content` för PDF. Filen får `redir` först när appen har bearbetat uppladdningen.
+- PDF-skalan: en `.rm`-enhet är 72/226 punkt, och sidan stämmer mot plattans tumnagel.
+- `stat -c` med `find -exec` och `dd` med `ibs` och `obs` i BusyBox.
+- Öppen bok: `oppet_dokument` läser appens logg, eftersom appen inte håller dokumentfilerna öppna.
+- Pennans axlar, injektion av drag och USB-webben.
+- Riddle med injicerad fråga: 202 av 202 drag sparade, svaret skrivet på 38 s.
+- En `.rm`-fil sparas 6 till 32 s efter skrivning med boken öppen, ibland senare.
 
-`remarkable-ritplatta` har klarat ett svävprov i Windows utan klick, men inte en riktig penna.
+Det här är inte provat:
+
+- Riktig penna genom Riddle. Pennan skriver i boken, men Riddle var stoppad när det provades.
+- Om en riktig penna alltid ger lutningshändelser.
+- Riktig penna i `remarkable-ritplatta`, som har klarat ett svävprov i Windows utan klick.
+- Låst platta. Koden räknar den som stängd bok.
+- Byte mellan böcker via flikar.
 
 ## Tester
 

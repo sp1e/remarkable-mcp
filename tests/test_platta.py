@@ -12,16 +12,57 @@ DOK = "3d4e2bd7-4998-4556-8876-b95c0d4abb2c"
 SIDA = "9b1ad61b-9f81-4788-a918-a03b8b4bcd5c"
 
 
-def test_oppet_dokument_ur_appens_oppna_filer():
-    svar = f"lr-x 1 root root 64 Nov 6 10 -> /home/root/.local/share/remarkable/xochitl/{DOK}/{SIDA}.rm\n".encode()
-    fake = Fake(svar.replace(f"/{SIDA}.rm".encode(), b".metadata"))
+ANNAN = "11111111-1111-4111-8111-111111111111"
+
+
+def logg(*rader: str) -> bytes:
+    """Rader som journalctl visar dem: färgkoder runt meddelandet och källkodsplatsen sist."""
+    return "".join(f"00:10:17.1 \x1b[01;32m{r}\x1b[0;37m (run /home/runner/work/x.cpp:1)\n" for r in rader).encode()
+
+
+def oppnad(id_: str) -> str:
+    return f"rm.documentlockmanager   Opening document in unlocked mode: {id_}"
+
+
+def stangd(id_: str) -> str:
+    return f"rm.docworker              -> worker on {id_} now exiting"
+
+
+def test_oppet_dokument_ur_appens_logg():
+    assert Platta(Fake(logg(oppnad(DOK)))).oppet_dokument() == DOK
+
+
+def test_oppet_dokument_ar_det_senast_oppnade():
+    assert Platta(Fake(logg(oppnad(ANNAN), stangd(ANNAN), oppnad(DOK)))).oppet_dokument() == DOK
+
+
+def test_inget_dokument_ar_oppet_efter_stangning():
+    assert Platta(Fake(logg(oppnad(DOK), stangd(DOK)))).oppet_dokument() is None
+
+
+def test_en_annan_boks_arbetare_stanger_inte_det_oppna_dokumentet():
+    assert Platta(Fake(logg(oppnad(DOK), stangd(ANNAN)))).oppet_dokument() == DOK
+
+
+def test_lasskarmen_doljer_det_oppna_dokumentet():
+    assert Platta(Fake(logg(oppnad(DOK), "rm.passcodehandler       lock changed: true"))).oppet_dokument() is None
+
+
+def test_dokumentet_ar_oppet_igen_efter_upplasning():
+    fake = Fake(logg(oppnad(DOK), "rm.passcodehandler       lock changed: true",
+                     "rm.passcodehandler       lock changed: false"))
     assert Platta(fake).oppet_dokument() == DOK
 
 
-def test_oppet_dokument_ar_okant_utan_exakt_en_traff():
-    annan = "11111111-1111-4111-8111-111111111111"
+def test_tom_logg_ger_inget_oppet_dokument():
     assert Platta(Fake(b"")).oppet_dokument() is None
-    assert Platta(Fake(f"xochitl/{DOK}.metadata xochitl/{annan}.metadata".encode())).oppet_dokument() is None
+
+
+def test_loggen_laser_bara_appens_process_i_denna_uppstart():
+    fake = Fake(b"")
+    Platta(fake).oppet_dokument()
+    assert fake.kommandon == [fake.kommandon[0]]
+    assert "journalctl -b _PID=$p" in fake.kommandon[0] and "pidof xochitl) &&" in fake.kommandon[0]
 
 
 def tar_av(filer: dict[str, bytes]) -> bytes:

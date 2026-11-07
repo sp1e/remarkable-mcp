@@ -243,7 +243,7 @@ def pdf_platta(platta):
     platta.meta[PDF] = meta("Rapport", andrad="150")
     platta.innehall[PDF] = content_pdf((S1, 1), (S2, -1))
     platta.pdfer[PDF] = pdf_fil(sidor=2)
-    platta.sidor[(PDF, S1)] = rm_fil(Lager([linje(0, 100, 100, 100)]))
+    platta.sidor[(PDF, S1)] = rm_fil(Lager([linje(0, 100, 100, 100, bredd=40)]))
     return platta
 
 
@@ -255,7 +255,15 @@ def test_pdf_listas_och_flaggas_som_ny(tjanst, pdf_platta):
 def test_pdf_sida_visar_bakgrund_och_penna(tjanst, pdf_platta):
     img = Image.open(io.BytesIO(tjanst.sida(PDF, 1).bild.png)).convert("RGB")
     assert img.getpixel((702, 500)) == (120, 120, 120)
-    assert img.getpixel((752, 100)) == (0, 0, 0)
+    assert img.getpixel((744, 76)) == (0, 0, 0)
+
+
+def test_streck_utanfor_skarmen_ligger_kvar_pa_a4_sidan(tjanst, pdf_platta):
+    pdf_platta.sidor[(PDF, S1)] = rm_fil(Lager([linje(-100, 2500, 100, 2500, bredd=60)]))
+    img = Image.open(io.BytesIO(tjanst.sida(PDF, 1).bild.png)).convert("RGB")
+    assert img.size == (1414, 2000)
+    assert img.getpixel((707, 1892)) == (0, 0, 0)
+    assert img.getpixel((5, 1995)) == (120, 120, 120)
 
 
 def test_insatt_anteckningssida_i_pdf_saknar_bakgrund(tjanst, pdf_platta):

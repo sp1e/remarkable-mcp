@@ -217,6 +217,14 @@ def test_svaret_skrivs_i_pennans_koordinater_under_fragan():
     assert vakt.botten > 3000 * HOJD / 13000
 
 
+def test_svaret_borjar_utanfor_appens_verktygsfalt():
+    """Mätt 7/11: drag som börjar närmare vänsterkanten än 113 bildpunkter tas av verktygsfältet och ritas aldrig."""
+    riddle, skrivna = _riddle(svar="Tirana är huvudstaden i Albanien och ligger mitt i landet. " * 3)
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "skrivet"
+    kalibrering = Kalibrering()
+    assert min(kalibrering.fran_enhet(*d[0])[0] for d in skrivna) >= 150 - BREDD / 2
+
+
 def test_inget_skrivs_nar_boken_inte_ar_oppen():
     riddle, skrivna = _riddle(FalskPlatta(oppet="annan"))
     assert riddle.svara([[(4000, 3000), (5000, 3000)]], Vakt(), lambda: False) == "fel bok"

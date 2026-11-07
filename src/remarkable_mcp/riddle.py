@@ -44,7 +44,7 @@ PAUS_S = 6.0
 BEVAKA_S = 2.0
 BERORING_MARGINAL_S = 1.5
 EKO_S = 1.0
-MARGINAL = 100.0
+MARGINAL = 160.0  # Appens verktygsfält tar drag som börjar närmare kanten än 113 bildpunkter.
 LUFT = 40.0
 INGEN_PLATS = -1.0
 MAX_TECKEN = 500
@@ -313,7 +313,7 @@ def kalibrera(streck: Callable[[], list], spela: Callable[[tuple], None], fil: P
             break
         vanta(KAL_VANTA_S)
     else:
-        raise KalibreringMisslyckades("Hittar inte märkena. Stäng boken, så sparar plattan sidan.")
+        raise KalibreringMisslyckades("Hittar inte märkena. Vänta en halv minut, eller stäng boken, och försök igen.")
     punkter = [(s.punkter[0].x + s.dx, s.punkter[0].y + s.dy) for s in nya[:len(KAL_PUNKTER)]]
     par = list(zip(punkter, KAL_PUNKTER))
     kalibrering = kalibrering_ur_par(par)

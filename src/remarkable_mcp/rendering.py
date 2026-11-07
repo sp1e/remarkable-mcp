@@ -55,6 +55,14 @@ class Streck:
     dy: float
 
 
+@dataclass(frozen=True)
+class Bakgrund:
+    """PDF-sidan under strecken. Bredd och höjd är sidans yta i .rm-enheter, oavsett bildens storlek."""
+    bild: Image.Image
+    bredd: float
+    hojd: float
+
+
 def _las_text(rottext: si.Text | None) -> tuple[str, dict]:
     """Skriven text och varje teckens y-läge, som ankrade lager utgår från."""
     if rottext is None:
@@ -96,21 +104,23 @@ def farg(linje: si.Line) -> tuple[int, int, int]:
     return GRATON_LJUS if bas == SVART else tuple((kanal + 255) // 2 for kanal in bas)
 
 
-def ram(streck: list[Streck]) -> tuple[float, float, float, float]:
-    """Sidans yta i plattans koordinater, utökad med det som ritats utanför sidan."""
+def ram(streck: list[Streck], bakgrund: Bakgrund | None = None) -> tuple[float, float, float, float]:
+    """Sidans yta i plattans koordinater, utökad med PDF-sidan och det som ritats utanför sidan."""
     xs = [p.x + s.dx for s in streck for p in s.punkter]
     ys = [p.y + s.dy for s in streck for p in s.punkter]
-    return (min([-BREDD / 2, *(x - MARGINAL for x in xs)]), min([0, *(y - MARGINAL for y in ys)]),
-            max([BREDD / 2, *(x + MARGINAL for x in xs)]), max([HOJD, *(y + MARGINAL for y in ys)]))
+    bredd = max(BREDD, bakgrund.bredd) if bakgrund else BREDD
+    hojd = max(HOJD, bakgrund.hojd) if bakgrund else HOJD
+    return (min([-bredd / 2, *(x - MARGINAL for x in xs)]), min([0, *(y - MARGINAL for y in ys)]),
+            max([bredd / 2, *(x + MARGINAL for x in xs)]), max([hojd, *(y + MARGINAL for y in ys)]))
 
 
-def _rita(streck: list[Streck], bakgrund: Image.Image | None) -> Image.Image:
-    x0, y0, x1, y1 = ram(streck)
+def _rita(streck: list[Streck], bakgrund: Bakgrund | None) -> Image.Image:
+    x0, y0, x1, y1 = ram(streck, bakgrund)
     skala = min(1.0, MAX_RITYTA / max(x1 - x0, y1 - y0))
     bild = Image.new("RGB", (max(1, round((x1 - x0) * skala)), max(1, round((y1 - y0) * skala))), VITT)
     if bakgrund is not None:
-        storlek = (max(1, round(bakgrund.width * skala)), max(1, round(bakgrund.height * skala)))
-        bild.paste(bakgrund.resize(storlek), (round((-bakgrund.width / 2 - x0) * skala), round(-y0 * skala)))
+        storlek = (max(1, round(bakgrund.bredd * skala)), max(1, round(bakgrund.hojd * skala)))
+        bild.paste(bakgrund.bild.resize(storlek), (round((-bakgrund.bredd / 2 - x0) * skala), round(-y0 * skala)))
     rita = ImageDraw.Draw(bild)
     for s in sorted(streck, key=lambda s: s.linje.tool not in LJUSA):
         ton = farg(s.linje)
@@ -139,8 +149,8 @@ def las_streck(data: bytes) -> tuple[str, list[Streck]]:
     return text, streck
 
 
-def rendera(data: bytes, bakgrund: Image.Image | None = None) -> Sidbild:
-    """Ritar sidan. Med bakgrund ligger strecken ovanpå en PDF-sida ritad i plattans skala."""
+def rendera(data: bytes, bakgrund: Bakgrund | None = None) -> Sidbild:
+    """Ritar sidan. Med bakgrund ligger strecken ovanpå PDF-sidan."""
     text, streck = las_streck(data)
     if not streck and not text.strip() and bakgrund is None:
         return Sidbild(b"", "", 0, True)

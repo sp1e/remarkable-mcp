@@ -4,14 +4,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image
-
 from remarkable_mcp.animering import animerad_svg
 from remarkable_mcp.katalog import Dokument, Katalog, bygg_katalog, pdf_sida, saknade_sparrar, sidor_i_ordning
 from remarkable_mcp.lager import Textlager
 from remarkable_mcp.pdfsidor import pdfsida
 from remarkable_mcp.platta import Platta
-from remarkable_mcp.rendering import OlasbarSida, Sidbild, Streck, las_streck, rendera
+from remarkable_mcp.rendering import Bakgrund, OlasbarSida, Sidbild, Streck, las_streck, rendera
 
 MAX_TEXT = 200_000
 UTDRAG = 80
@@ -86,7 +84,7 @@ class Anteckningar:
         fil.write_bytes(data)
         return data
 
-    def _bakgrund(self, dokument_id: str, content: dict, sida_id: str) -> Image.Image | None:
+    def _bakgrund(self, dokument_id: str, content: dict, sida_id: str) -> Bakgrund | None:
         index = pdf_sida(content, sida_id) if content.get("fileType") == "pdf" else None
         return None if index is None else pdfsida(self._pdf(dokument_id), index)
 
