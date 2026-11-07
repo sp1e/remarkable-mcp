@@ -1,7 +1,9 @@
 """Riddle. Fångar svar i fel bok, svar efter sidbyte, sudd som fråga, fel konto och en penna som fastnar."""
+import io
 import json
 
 import pytest
+from PIL import Image
 
 from remarkable_mcp.penna import Kalibrering, Pennlage
 from remarkable_mcp.rendering import BREDD, HOJD
@@ -13,6 +15,7 @@ from remarkable_mcp.riddle import (
     INGEN_PLATS,
     PAUS_S,
     Riddle,
+    SYSTEM,
     Svarsfel,
     Vakt,
     claude_argv,
@@ -393,3 +396,85 @@ def test_kalibrering_med_strecken_i_fel_ordning_sparar_inget(tmp_path):
     assert not fil.exists()
 
 
+
+
+def _skissriddle(svar, **andra):
+    return _riddle(svar=svar, **andra)
+
+
+def test_skissen_ritas_med_pennan_utanfor_verktygsfaltet():
+    riddle, skrivna = _skissriddle("Här är pilen.\nSKISS\npil 0 500 1000 500")
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "skrivet"
+    kalibrering = Kalibrering()
+    assert skrivna and all(abs(kalibrering.fran_enhet(*p)[0]) <= BREDD / 2 - 150 for d in skrivna for p in d)
+
+
+def test_skissen_syns_inte_som_text():
+    historik: list = []
+    riddle = Riddle(FalskPlatta(), "bok", Kalibrering(),
+                    lambda png, tidigare: historik.append(list(tidigare)) or "Pilen.\nSKISS\nlinje 200 300 400 300",
+                    lambda drag, avbryt: True, lambda drag: None)
+    riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False)
+    riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False)
+    assert historik[1] == ["Pilen."]
+
+
+def test_skiss_utan_text_ritas():
+    riddle, skrivna = _skissriddle("SKISS\nlinje 200 300 400 300")
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "skrivet"
+    assert skrivna
+
+
+def test_skiss_utan_text_kraver_ingen_plats_for_text():
+    riddle, skrivna = _skissriddle("SKISS\nlinje 200 300 400 300")
+    assert riddle.svara([[(4000, 12990), (5000, 12990)]], Vakt(), lambda: False) == "skrivet"
+    assert skrivna
+
+
+def test_trasig_skiss_stoppar_inte_svaret_och_sags_i_svaret():
+    fore = _skissriddle("Här är pilen.")
+    fore[0].svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False)
+    riddle, skrivna = _skissriddle("Här är pilen.\nSKISS\nrm -rf /")
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "skrivet"
+    assert len(skrivna) > len(fore[1])
+
+
+def test_enbart_trasig_skiss_ger_en_mening():
+    riddle, skrivna = _skissriddle("SKISS\nrm -rf /")
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "skrivet"
+    assert skrivna
+
+
+def test_reserven_far_skissen():
+    reserv: list = []
+    riddle, skrivna = _skissriddle("Text.\nSKISS\nlinje 200 300 400 300", reserv=reserv.append)
+    assert riddle.svara([[(4000, 12990), (5000, 12990)]], Vakt(), lambda: False) == "reserv"
+    utan: list = []
+    _skissriddle("Text.", reserv=utan.append)[0].svara([[(4000, 12990), (5000, 12990)]], Vakt(), lambda: False)
+    assert skrivna == [] and len(reserv[0]) > len(utan[0])
+
+
+def test_lang_text_kapar_inte_skissen():
+    riddle, skrivna = _skissriddle("a " * 400 + "\nSKISS\nlinje 200 300 400 300")
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "skrivet"
+    kalibrering = Kalibrering()
+    assert any(abs(kalibrering.fran_enhet(*d[0])[1] - 0.3 * HOJD) < 2 for d in skrivna)
+
+
+def test_svar_som_bara_ar_tecken_handstilen_saknar_kraschar_inte():
+    riddle, _ = _riddle(svar="🙂")
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "skrivet"
+
+
+def test_system_beskriver_ritformatet():
+    assert "SKISS" in SYSTEM and "1000" in SYSTEM
+
+
+def test_rutnatet_finns_bara_i_bilden_till_claude():
+    bilder: list = []
+    reserv: list = []
+    riddle = Riddle(FalskPlatta(), "bok", None, lambda png, historik: bilder.append(png) or "Hej.", None, reserv.append)
+    riddle.svara([[(4000, 3000), (5000, 3000)]], Vakt(), lambda: False)
+    bild = Image.open(io.BytesIO(bilder[0]))
+    assert bild.getpixel((int(BREDD * 0.1), int(HOJD * 0.95))) < 255
+    assert rita_drag(reserv[0]).getpixel((int(BREDD * 0.1), int(HOJD * 0.95))) == 255

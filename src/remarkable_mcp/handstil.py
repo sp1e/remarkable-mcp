@@ -103,7 +103,7 @@ def _prickar(tecken: str) -> list[Drag]:
     return [[(mitt + sida * PRICK_AVSTAND, y), (mitt + sida * PRICK_AVSTAND, y + PRICK_LANGD)] for sida in (-1, 1)]
 
 
-def _tatat(drag: Drag) -> Drag:
+def tatat(drag: Drag) -> Drag:
     """Delar långa sträckor, så att plattan får en punkt i pennans takt."""
     ut = drag[:1]
     for a, b in zip(drag, drag[1:]):
@@ -117,7 +117,7 @@ def _tecken(tecken: str, x: float, y: float) -> list[Drag]:
     bitar = [list(streck) for streck in glyf.strokes]
     if tecken in BAS:
         bitar.extend(_prickar(tecken))
-    return [_tatat([(x + (a - glyf.left_offset) * SKALA, y + b * SKALA) for a, b in bit]) for bit in bitar]
+    return [tatat([(x + (a - glyf.left_offset) * SKALA, y + b * SKALA) for a, b in bit]) for bit in bitar]
 
 
 def drag_for_text(text: str, x: float, y: float, bredd: float, max_rader: int) -> list[Drag]:

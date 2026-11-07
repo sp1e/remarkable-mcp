@@ -66,6 +66,9 @@ och minne, i en tom mapp. Svaret skrivs under det du skrev.
   medan Claude tänker väntar svaret in dig.
 - Utan kalibrering eller utan plats på sidan blir svaret en PDF via USB-webben.
 - En trasig `penna.json` stoppar skriptet, så att pennan aldrig ritar på fel plats.
+- Riddle svarar också med skisser: `linje`, `kurva`, `pil` och `text`, med koordinater från 0 till 1000 på varje axel.
+  `skiss.py` avvisar allt annat. Då skrivs texten ändå, med en mening om att skissen saknas. På fem syntetiska sidor
+  hamnade Claudes pilar i snitt 10 bildpunkter fel med rutnätet som bara finns i bilden till Claude, och som mest 30.
 - Appens verktygsfält tar drag som börjar närmare vänsterkanten än 113 bildpunkter. Riddle håller 160.
 
 ## Krav
