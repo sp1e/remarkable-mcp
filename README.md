@@ -20,6 +20,7 @@ Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och 
 | `remarkable_ladda_upp` | Lägger en PDF eller EPUB ur utkorgen på plattan via USB-webben |
 | `remarkable_historik` | Listar dagsbilder i tidsmaskinen, också av dokument som raderats på plattan |
 | `remarkable_aterstall` | Lägger ett dokument som det såg ut en viss dag som PDF i utkorgen |
+| `remarkable_skarm` | Visar det plattans skärm visar just nu, med menyer och öppen sida |
 
 ## Kommandon
 
@@ -31,6 +32,15 @@ Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och 
 | `remarkable-prov` | Kontrollerar plattfakta efter en OS-uppdatering och säger vilken funktion som går sönder. `--alla` läser alla sidor, `--runda` skriver bara nytt OS och fel, `--skriv` ritar ett märke i öppna `Riddle` |
 | `remarkable-tidsmaskin` | Sparar en dagsbild av de dokument som ändrats |
 | `remarkable-demon` | Bygger och styr AB13-demonen: `bygg`, `installera`, `pennlogg`, `stoppa` |
+| `remarkable-skarm` | Sparar skärmen som PNG. `--live` öppnar en lokal sida som följer skärmen, `--takt` sätter sekunder mellan bilderna |
+
+## Skärmen
+
+`remarkable_skarm` och `remarkable-skarm` läser skärmbilden ur appens minne över SSH. Överföringen tog 3,3 s med ledig dator och hela hämtningen 56 s när datorn gick på 100 % CPU. Bilden väger 0,2 MB packad. Inget skrivs till plattan.
+
+Du får bilden bara medan en tillåten bok är öppen. Projektet kontrollerar boken före och efter läsningen, och kastar bilden om boken bytts. Biblioteket nekas, eftersom det visar namnen i spärrade mappar. Den lokala sidan lyssnar bara på `127.0.0.1` och svarar bara på det värdnamnet eller `localhost`.
+
+Spärren känner till den öppna boken och inget annat. En meny eller ett flyttfönster i en tillåten bok kan visa namn på andra dokument, och de namnen följer med i bilden.
 
 ## AB13-demonen
 
@@ -147,6 +157,7 @@ Mätt 2026-11-07 på Paper Pure med OS 3.29.1.0:
 - Pennans axlar, injektion av drag och USB-webben.
 - Riddle med injicerad fråga: 202 av 202 drag sparade, svaret skrivet på 38 s.
 - En `.rm`-fil sparas 6 till 32 s efter skrivning med boken öppen, ibland senare.
+- Skärmen: bilden ligger i appens minne direkt efter sista `/dev/dri/card0`-mappningen, 1404 x 1872 i BGRA. `remarkable-skarm` gav sidan med verktygsfält, zoom och färg.
 
 Det här är inte provat:
 
@@ -155,6 +166,7 @@ Det här är inte provat:
 - Riktig penna i `remarkable-ritplatta`, som har klarat ett svävprov i Windows utan klick.
 - Låst platta. Koden räknar den som stängd bok.
 - Byte mellan böcker via flikar.
+- Skärmen med låst platta och i biblioteket. Koden nekar båda om appens logg visar att boken stängts.
 
 ## Tester
 

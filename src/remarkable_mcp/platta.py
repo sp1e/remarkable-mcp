@@ -13,6 +13,7 @@ import re
 import socket
 import subprocess
 import tarfile
+import zlib
 from collections.abc import Callable, Iterable, Sequence
 
 MAPP = "/home/root/.local/share/remarkable/xochitl"
@@ -33,6 +34,12 @@ MAX_FILSTORLEK = 16 * 1024 * 1024
 BLOCK = 1024 * 1024
 MAX_SIDFIL = 32 * BLOCK
 MAX_PDF = 128 * BLOCK
+SKARM_BREDD, SKARM_HOJD = 1404, 1872
+SKARM_BYTE = SKARM_BREDD * SKARM_HOJD * 4
+SKARM_HOPP = 64
+MALLOC_HUVUD = 16
+SIDA_BYTE = 4096
+MAPS_RAD = re.compile(r"([0-9a-f]+)-([0-9a-f]+) (\S+) \S+ \S+ \S+\s*(.*)")
 SEKTION = re.compile(r"^@@ (\S+)\s*$\n?", re.MULTILINE)
 DU_RAD = re.compile(rf"(\d+)\s+({UUID.pattern})(?:\..*)?")
 FAKTA = r"""p=$(pidof xochitl | cut -d' ' -f1)
@@ -98,6 +105,16 @@ def valj_vard(vardar: Sequence[str], kontakt: Callable[[str], bool] = svarar) ->
     if len(vardar) == 1:
         return vardar[0]
     return next((vard for vard in vardar if kontakt(vard)), vardar[0])
+
+
+def skarmomrade(rader: Iterable[str]) -> tuple[int, int]:
+    """Området direkt efter sista DRM-bufferten. DRM-buffertarna är panelens drivdata och går inte att läsa."""
+    rader = [rad.rstrip() for rad in rader]
+    sista = max((i for i, rad in enumerate(rader) if rad.endswith("/dev/dri/card0")), default=None)
+    treff = MAPS_RAD.fullmatch(rader[sista + 1]) if sista is not None and sista + 1 < len(rader) else None
+    if treff is None or treff[3] != "rw-p" or treff[4]:
+        raise PlattanSvararInte("Hittar inte skärmbilden i appens minne.")
+    return int(treff[1], 16), int(treff[2], 16)
 
 
 class Platta:
@@ -184,6 +201,51 @@ class Platta:
             elif handelse["stangd"] == oppet:
                 oppet = None
         return None if last else oppet
+
+    def _minne(self, pid: int, adress: int, antal: int, packa: bool = False) -> bytes:
+        forsta = adress // SIDA_BYTE
+        sidor = (adress % SIDA_BYTE + antal + SIDA_BYTE - 1) // SIDA_BYTE
+        data = self._kor(f"dd if=/proc/{pid}/mem bs={SIDA_BYTE} skip={forsta} count={sidor} 2>/dev/null"
+                         + (" | gzip -1" if packa else ""))
+        if packa:
+            try:
+                data = zlib.decompressobj(31).decompress(data, sidor * SIDA_BYTE)
+            except zlib.error as fel:
+                raise PlattanSvararInte("Skärmbilden kom inte fram hel.") from fel
+        return data[adress % SIDA_BYTE:adress % SIDA_BYTE + antal]
+
+    def _skarmplats(self) -> tuple[int, int]:
+        rader = self._kor("p=$(pidof xochitl | cut -d' ' -f1) && echo $p && grep -A1 /dev/dri/card0 /proc/$p/maps"
+                          ).decode("utf-8", "replace").splitlines()
+        if not rader or not rader[0].isdigit():
+            raise PlattanSvararInte("Hittar inte plattans app.")
+        pid = int(rader[0])
+        adress, slut = skarmomrade(rader[1:])
+        for _ in range(SKARM_HOPP):
+            huvud = self._minne(pid, adress, MALLOC_HUVUD)
+            if len(huvud) < MALLOC_HUVUD:
+                break
+            storlek = int.from_bytes(huvud[8:], "little") & ~7
+            if storlek >= SKARM_BYTE + MALLOC_HUVUD:
+                if adress + MALLOC_HUVUD + SKARM_BYTE > slut:
+                    break
+                return pid, adress + MALLOC_HUVUD
+            if storlek < MALLOC_HUVUD or adress + storlek + MALLOC_HUVUD > slut:
+                break
+            adress += storlek
+        raise PlattanSvararInte("Hittar inte skärmbilden i appens minne.")
+
+    def skarmadress(self) -> int:
+        """Var bilden ligger. Läser inga bildpunkter, så plattprovet kan använda den vid varje öppen bok."""
+        return self._skarmplats()[1]
+
+    def skarm(self) -> bytes:
+        """Skärmen som BGRA, 1404 x 1872, ur appens eget minne. Läser bara. Spärren ligger i tjanst.py."""
+        pid, adress = self._skarmplats()
+        data = self._minne(pid, adress, SKARM_BYTE, packa=True)
+        if len(data) != SKARM_BYTE:
+            raise PlattanSvararInte("Skärmbilden kom inte fram hel.")
+        return data
 
     def kommando(self, kommando: str) -> bytes:
         return self._kor(kommando)

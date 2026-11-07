@@ -28,7 +28,8 @@ INSTRUKTIONER = (
     "bild i färg, med PDF-sidan under pennan, och när du har läst handskriften sparar "
     "remarkable_spara_text den ordagrant. "
     "remarkable_historik visar sparade dagsbilder, också av raderade dokument. remarkable_sida med datum läser en "
-    "gammal sida, och remarkable_aterstall lägger en gammal version som PDF i utkorgen."
+    "gammal sida, och remarkable_aterstall lägger en gammal version som PDF i utkorgen. "
+    "remarkable_skarm visar skärmen just nu, så att du kan kontrollera ditt eget arbete på plattan."
 )
 LASNING = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False)
 logg = logging.getLogger("remarkable_mcp")
@@ -76,6 +77,12 @@ def bygg_server(tjanst: Anteckningar, lagg_pa_plattan: Callable[[Path], None] = 
                             "skriven_text": svar.bild.text, "sparad_text": svar.sparad_text},
                            ensure_ascii=False)
         return [fakta] if svar.bild.tom else [Image(data=svar.bild.png, format="png"), fakta]
+
+    @server.tool(annotations=LASNING)
+    @_sakert
+    def remarkable_skarm() -> list:
+        """Visar det plattans skärm visar just nu, med menyer och öppen sida. Går bara medan en tillåten bok är öppen."""
+        return [Image(data=tjanst.skarm(), format="png")]
 
     @server.tool(annotations=LASNING)
     @_sakert

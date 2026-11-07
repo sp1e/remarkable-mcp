@@ -28,8 +28,10 @@ def test_verktygslistan(server):
     verktyg = {t.name: t for t in asyncio.run(server.list_tools())}
     assert set(verktyg) == {"remarkable_lista", "remarkable_sok", "remarkable_sida",
                             "remarkable_nytt", "remarkable_spara_text", "remarkable_animera",
-                            "remarkable_ladda_upp", "remarkable_historik", "remarkable_aterstall"}
-    for namn in ("remarkable_lista", "remarkable_sok", "remarkable_sida", "remarkable_nytt", "remarkable_historik"):
+                            "remarkable_ladda_upp", "remarkable_historik", "remarkable_aterstall",
+                            "remarkable_skarm"}
+    for namn in ("remarkable_lista", "remarkable_sok", "remarkable_sida", "remarkable_nytt", "remarkable_historik",
+                 "remarkable_skarm"):
         assert verktyg[namn].annotations.readOnlyHint is True
 
 

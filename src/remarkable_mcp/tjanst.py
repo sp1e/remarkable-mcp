@@ -16,7 +16,7 @@ from remarkable_mcp.katalog import (Dokument, Katalog, bygg_katalog, dokument_i_
 from remarkable_mcp.lager import Textlager
 from remarkable_mcp.pdfsidor import pdfsida
 from remarkable_mcp.penna import las_kalibrering
-from remarkable_mcp.platta import Platta
+from remarkable_mcp.platta import SKARM_BREDD, SKARM_HOJD, Platta
 from remarkable_mcp.rendering import Bakgrund, OlasbarSida, Sidbild, Streck, las_streck, rendera
 from remarkable_mcp.tidsmaskin import DATUM, MAX_ARKIV_KB, Arkiv, Tidsmaskin
 
@@ -29,6 +29,9 @@ PDF_DPI = 226
 INGEN_BILD = "Ingen bild finns för det dokumentet och datumet."
 
 logg = logging.getLogger(__name__)
+
+
+SKARM_NEKAD = "Skärmen visas bara medan en tillåten bok är öppen."
 
 
 class Nekad(Exception):
@@ -47,6 +50,13 @@ class Sida:
 def _utdrag(text: str, position: int, langd: int) -> str:
     start = max(0, position - UTDRAG)
     return text[start:position + langd + UTDRAG].replace("\n", " ")
+
+
+def bgra_till_png(data: bytes) -> bytes:
+    bild = Image.frombuffer("RGBA", (SKARM_BREDD, SKARM_HOJD), data, "raw", "BGRA", 0, 1).convert("RGB")
+    ut = io.BytesIO()
+    bild.save(ut, "PNG", compress_level=1)
+    return ut.getvalue()
 
 
 class Anteckningar:
@@ -95,6 +105,20 @@ class Anteckningar:
         if content.get("fileType") not in FILTYPER:
             raise Nekad("Bara anteckningsböcker och PDF:er går att läsa.")
         return dokument, sidor_i_ordning(content), content
+
+    def _tillaten_oppen(self) -> str:
+        oppen = self._platta.oppet_dokument()
+        if oppen is None or self._katalog().hamta(oppen) is None:
+            raise Nekad(SKARM_NEKAD)
+        return oppen
+
+    def skarm(self) -> bytes:
+        """Boken kontrolleras före och efter läsningen. Biblioteket räknas som fel bok, eftersom det visar spärrade namn."""
+        oppen = self._tillaten_oppen()
+        bild = self._platta.skarm()
+        if self._tillaten_oppen() != oppen:
+            raise Nekad(SKARM_NEKAD)
+        return bgra_till_png(bild)
 
     def _stampel(self, dokument_id: str, sida_id: str) -> str | None:
         return self._platta.skrivna_sidor([dokument_id]).get((dokument_id, sida_id))

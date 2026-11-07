@@ -260,6 +260,9 @@ class Hel(FalskPlatta):
     def storlekar(self, ids):
         return dict.fromkeys(ids, 10)
 
+    def skarmadress(self):
+        return 0x1000
+
 
 def prov(platta, tmp_path, sparrade):
     return helt_prov(platta, Anteckningar(platta, Textlager(tmp_path / "t.json"), sparrade, tmp_path), sparrade, lambda: True)

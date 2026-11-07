@@ -39,9 +39,9 @@ PROVDOKUMENT = 5
 PROVSIDFILER = 8
 WEBB_S = 5.0
 OK, VARNING, FEL = "ok", "varning", "fel"
-LASNING, SPARREN, ANDRADE, PDF, RIDDLE, RITPLATTA, UPPLADDNING = (
-    "Läsning", "Spärren", "Ändrade sidor", "PDF-sidor", "Riddle", "Ritplattan", "Uppladdning")
-FUNKTIONER = (LASNING, SPARREN, ANDRADE, PDF, RIDDLE, RITPLATTA, UPPLADDNING)
+LASNING, SPARREN, ANDRADE, PDF, RIDDLE, RITPLATTA, UPPLADDNING, SKARMEN = (
+    "Läsning", "Spärren", "Ändrade sidor", "PDF-sidor", "Riddle", "Ritplattan", "Uppladdning", "Skärmen")
+FUNKTIONER = (LASNING, SPARREN, ANDRADE, PDF, RIDDLE, RITPLATTA, UPPLADDNING, SKARMEN)
 
 logg = logging.getLogger(__name__)
 
@@ -149,6 +149,14 @@ def kontrollera_pdf(contents: list[dict]) -> Utfall:
     return Utfall("redir", FEL, "PDF-sidan går inte att lägga under pennan: redir saknas.", (PDF,))
 
 
+def kontrollera_skarm(adress: Callable[[], int]) -> Utfall:
+    try:
+        adress()
+    except PlattanSvararInte as fel:
+        return Utfall("Skärmbild", FEL, str(fel), (SKARMEN,))
+    return Utfall("Skärmbild", OK, "Bilden ligger där koden letar.", (SKARMEN,))
+
+
 def kontrollera_webb(svarar: Callable[[], bool]) -> Utfall:
     if svarar():
         return Utfall("USB-webben", OK, "USB-webben svarar.", (UPPLADDNING,))
@@ -191,7 +199,7 @@ def helt_prov(platta: Platta, tjanst: Anteckningar, sparrade: set[str], webb: Ca
     metadata = platta.metadata()
     utfall = [check(fakta) for check in (kontrollera_os, kontrollera_logg, kontrollera_stat, kontrollera_dd,
                                          kontrollera_enheter, kontrollera_verktyg)]
-    utfall += [kontrollera_webb(webb), kontrollera_metadata(metadata)]
+    utfall += [kontrollera_webb(webb), kontrollera_metadata(metadata), kontrollera_skarm(platta.skarmadress)]
     matning = {namn: varde for namn, varde in fakta.items() if namn != "logg"}
     try:
         poster = tjanst.tillatna_med_content()
