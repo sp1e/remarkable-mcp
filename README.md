@@ -33,6 +33,7 @@ Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och 
 | `remarkable-tidsmaskin` | Sparar en dagsbild av de dokument som ändrats |
 | `remarkable-demon` | Bygger och styr AB13-demonen: `bygg`, `installera`, `pennlogg`, `stoppa` |
 | `remarkable-skarm` | Sparar skärmen som PNG. `--live` öppnar en lokal sida som följer skärmen, `--takt` sätter sekunder mellan bilderna |
+| `remarkable-viloskarm` | Ritar bilden som plattan visar när den somnar: `rita`, `uppdatera`, `montera`, `avmontera` |
 
 ## Skärmen
 
@@ -67,6 +68,21 @@ dokument och dag. PDF-filen sparas en gång i `<REMARKABLE_DATA>\pdf`. Spärrade
 
 Spärren gäller också gamla bilder: flyttar du ett dokument till en spärrad mapp går dess bilder inte längre att läsa.
 Plattan måste svara, eftersom spärren läser plattans metadata.
+
+## Viloskärmen
+
+Appen visar `/usr/share/remarkable/suspended.png` när plattan somnar (mätt på 3.29.1.0, 1404 x 1872). Rot-partitionen
+är skrivskyddad, så `remarkable-viloskarm` lägger en egen bild i `/home/root/ab13/suspended.png`.
+
+- `rita` sparar tavlan i `<REMARKABLE_DATA>\viloskarm\suspended.png`. `uppdatera` ritar och lägger den på plattan.
+- Finns dagens datum i `<REMARKABLE_DATA>\viloskarm.json` visar tavlan den planen, till exempel
+  `{"2026-11-27": {"rubrik": "Tirana", "rader": ["10.00 House of Leaves", "Lunch på Pazari i Ri"]}}`.
+  Annars visar den läget i privata HK-47 (`REMARKABLE_HK47`, standard `http://127.0.0.1:4748`): antal droider,
+  väntande förslag, nästa runda och veckans förbrukning. Förslagens text visas aldrig, eftersom alla ser bilden.
+- `montera` lägger bilden över systembilden med `mount --bind`. Monteringen försvinner vid omstart, och `avmontera`
+  tar bort den direkt. Det är en ändring i plattans system, så du kör den själv.
+- `uppdatera` skriver över samma fil, så en monterad tavla byts utan ny montering. Plattan visar bilden som gällde när
+  den somnade.
 
 ## Så skriver projektet till plattan
 
