@@ -102,6 +102,13 @@ att samma adress fungerar på plattan. Proxyn hämtar läget ur privata HK-47 (`
   `appload/hk47-panel/bygg.sh` (Qt6 `rcc` i Docker). Appen kräver Xovi med AppLoad (asivery/rm-appload, GPL-3.0) på
   plattan, och Xovi installeras bara efter ditt ja.
 
+## Emulatorn
+
+Emulatorn kommer från `renxida/paper-pure` (Paper Pure 3.27.2.2 i Docker). Checka ut den med `core.autocrlf=false`, och kör
+sedan `remarkable-emulator laga <mapp>` en gång. Git på Windows utan symlänkrätt gör länkarna i
+`emu/docker/units/*.wants` till textfiler, och då startar varken ssh, rmemud eller nätet. `laga` lägger in ett steg i
+`emu/docker/boot.sh` som gör om dem till länkar vid varje start, så lagningen följer med när emulatorn byggs om.
+
 ## Så skriver projektet till plattan
 
 Servern och `Platta` kör bara läskommandon. Två vägar skriver, och ingen av dem rör `xochitl`-filerna direkt:
