@@ -106,14 +106,20 @@ och minne, i en tom mapp. Svaret skrivs under det du skrev.
 2. Kör `remarkable-riddle --pdf "Albanien i lager"` och öppna PDF:en.
 3. Skriv frågan i marginalen och lyft pennan.
 
-Claude får skärmen med frågan inramad i rött. Svaret skrivs på den tomma ytan närmast under frågan, räknad ur
+Claude får skärmen med frågan inramad i rött och svarar med en mening på högst 15 ord. Svaret skrivs i 60 % av
+den vanliga storleken, på den tomma ytan närmast under frågan, räknad ur
 skärmbilden i rutor om 20 bildpunkter. Ytan håller 160 bildpunkter från vänsterkanten, 40 från högerkanten och 120
 från toppen och botten. Zoom och panorering spelar ingen roll, eftersom allt räknas i skärmens koordinater.
 
 - Utan `skarm.json` nekas PDF-läget. Kalibreringen kräver stående läge.
 - Hittas ingen tom yta som rymmer svaret kommer det som PDF via USB-webben.
 - Skärmbilden nekas när en spärrad bok är öppen, och då svarar Riddle inte.
-- Omätt på plattan: kalibreringen med kryss, svar i en riktig PDF och läget upp och ned.
+- Kalibreringen kräver pennan i verktygsfältet. Med lassot valt blir kryssen markeringar, och kommandot säger det.
+- Mätt på plattan 7/11: skärmkalibreringen stämde med pennkalibreringen på under en bildpunkt. I Albanienguiden
+  läste Claude både den inringade texten och sidans tryck. Med tre meningar i full storlek blev svaren tio rader och
+  kom som PDF, eftersom luckorna på sidorna var 80 till 190 bildpunkter höga. Med en mening i 60 % storlek fick
+  svaret plats på två rader under frågan.
+- Omätt på plattan: PDF-läget med plattan upp och ned.
 
 ## Krav
 

@@ -8,7 +8,7 @@ from remarkable_mcp.marginal import (KANT, SKARM_PUNKTER, hitta_marken, kalibrer
                                      skarmkalibrering, KalibreringMisslyckades)
 from remarkable_mcp.penna import Kalibrering
 from remarkable_mcp.rendering import BREDD, HOJD
-from remarkable_mcp.riddle import Riddle, Vakt, valj_bok
+from remarkable_mcp.riddle import SYSTEM_PDF, Riddle, Vakt, valj_bok
 
 MITT = BREDD / 2
 
@@ -84,6 +84,11 @@ def test_marken_hittas_som_skillnad_mot_bilden_fore():
     assert all(abs(a - c) <= 2 and abs(b - d) <= 2 for (a, b), (c, d) in zip(hittade, sorted(punkter)))
 
 
+def test_inga_marken_pekar_pa_verktyget():
+    with pytest.raises(KalibreringMisslyckades, match="pennan"):
+        hitta_marken(sida(), sida())
+
+
 def test_fel_antal_marken_avvisas():
     fore = sida()
     efter = fore.copy()
@@ -142,6 +147,23 @@ def test_pdf_fragan_far_skarmen_och_svaret_hamnar_pa_tom_yta():
     assert (255, 0, 0) in {farg for _, farg in sett.getcolors(1 << 24)}
     punkter = [Kalibrering().fran_enhet(*p) for d in skrivna for p in d]
     assert punkter and all(720 < y < 1100 and x + MITT >= KANT for x, y in punkter)
+
+
+def test_kort_svar_far_plats_i_en_smal_lucka():
+    """Mätt 7/11: på guidens sidor var luckorna 80 till 190 bildpunkter höga."""
+    skarm = sida((100, 150, 1300, 650), (100, 830, 1300, 1800))
+    skrivna: list = []
+    riddle = Riddle(Platta(), "pdf", Kalibrering(), lambda png, historik: "Det är Berat.",
+                    lambda drag, avbryt: skrivna.extend(drag) or True, lambda drag: None,
+                    skarm=lambda: _png(skarm))
+    fraga = [[Kalibrering().till_enhet(-200, 700), Kalibrering().till_enhet(200, 720)]]
+    assert riddle.svara(fraga, oppen_vakt(), lambda: False) == "skrivet"
+    punkter = [Kalibrering().fran_enhet(*p) for d in skrivna for p in d]
+    assert all(732 < y < 830 for _, y in punkter)
+
+
+def test_pdf_svaret_ska_vara_kort():
+    assert "högst 15 ord" in SYSTEM_PDF
 
 
 def test_pdf_utan_plats_ger_reserv():

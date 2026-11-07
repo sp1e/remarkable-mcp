@@ -31,6 +31,7 @@ MARKE_MIN = 20
 SKILLNAD = 64
 TOLERANS = 40
 VANTA_S = 2.0
+HANDSTIL = 0.6  # Svaret i marginalen skrivs mindre. Mätt 7/11: luckorna i guiden var 80 till 190 bildpunkter höga.
 
 Punkt = tuple[float, float]
 Ruta = tuple[float, float, float, float]
@@ -52,6 +53,11 @@ def markera(bild: Image.Image, drag: Sequence[Sequence[Punkt]]) -> Image.Image:
     x0, y0, x1, y1 = ram(drag)
     ImageDraw.Draw(ut).rectangle((x0 + MITT - RAM, y0 - RAM, x1 + MITT + RAM, y1 + RAM), outline=ROD, width=4)
     return ut
+
+
+def forminskad(drag: Sequence[Sequence[Punkt]], x: float, y: float) -> list[list[Punkt]]:
+    """Drag ritade från (0, 0) i full storlek, flyttade till (x, y) i marginalens storlek."""
+    return [[(x + px * HANDSTIL, y + py * HANDSTIL) for px, py in d] for d in drag]
 
 
 def _fria_celler(bild: Image.Image, fraga: Ruta) -> list[list[bool]]:
@@ -138,6 +144,9 @@ def hitta_marken(fore: Image.Image, efter: Image.Image) -> list[Punkt]:
     skillnad = ImageChops.difference(fore.convert("L"), efter.convert("L")).point(lambda v: 255 if v > SKILLNAD else 0)
     skillnad = skillnad.crop((KANT, TOPP, BREDD - HOGERKANT, HOJD - BOTTEN))
     kluster = [g for g in _kluster(skillnad.convert("1")) if len(g) >= MARKE_MIN]
+    if not kluster:
+        raise KalibreringMisslyckades("Inga kryss syns på skärmen. Välj pennan i verktygsfältet, gå till en tom sida "
+                                      "och försök igen.")
     if len(kluster) != len(SKARM_PUNKTER):
         raise KalibreringMisslyckades(f"Hittade {len(kluster)} märken på skärmen, väntade {len(SKARM_PUNKTER)}.")
     return [(sum(x for x, _ in g) / len(g) + KANT - MITT, sum(y for _, y in g) / len(g) + TOPP) for g in kluster]
