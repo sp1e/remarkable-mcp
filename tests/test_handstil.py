@@ -3,7 +3,7 @@ from math import dist
 
 import pytest
 
-from remarkable_mcp.handstil import MAX_STEG, RADHOJD, drag_for_text, rensa_text
+from remarkable_mcp.handstil import MAX_STEG, RADHOJD, drag_for_text, rensa_text, textens_hojd
 
 
 def _punkter(drag):
@@ -54,3 +54,11 @@ def test_ett_ord_bredare_an_sidan_ryms_anda():
 
 def test_tecken_utan_glyf_byts_eller_tas_bort():
     assert rensa_text("a—b “c” … \U0001f600") == 'a-b "c" ...'
+
+
+@pytest.mark.parametrize("bredd", [200, 600, 1200])
+def test_textens_hojd_rymmer_alla_drag(bredd):
+    text = "Berat ligger tre timmar söder om Tirana, och gjutna fyrar syns från floden."
+    hojd = textens_hojd(text, bredd)
+    drag = drag_for_text(text, 0, 0, bredd, 100)
+    assert max(y for d in drag for _, y in d) <= hojd < max(y for d in drag for _, y in d) + RADHOJD

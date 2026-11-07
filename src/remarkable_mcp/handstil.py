@@ -19,6 +19,7 @@ RADHOJD = 90.0
 MAX_STEG = 8.0
 TOPP = 16 * SKALA
 SPEL = 4 * SKALA
+NEDHANG = 24 * SKALA  # Svansen på g, j och y når 21 enheter under mittlinjen i scripts.
 BAS = {"å": "a", "ä": "a", "ö": "o", "Å": "A", "Ä": "A", "Ö": "O"}
 PRICK_Y_LITEN, PRICK_Y_STOR = -4.0, -15.0
 PRICK_LANGD = 1.5
@@ -118,6 +119,16 @@ def _tecken(tecken: str, x: float, y: float) -> list[Drag]:
     if tecken in BAS:
         bitar.extend(_prickar(tecken))
     return [tatat([(x + (a - glyf.left_offset) * SKALA, y + b * SKALA) for a, b in bit]) for bit in bitar]
+
+
+def antal_rader(text: str, bredd: float) -> int:
+    return len(_radbryt(rensa_text(text), bredd - SPEL))
+
+
+def textens_hojd(text: str, bredd: float) -> float:
+    """Från första radens topp till sista radens lägsta svans, i en spalt med den bredden."""
+    rader = antal_rader(text, bredd)
+    return (rader - 1) * RADHOJD + TOPP + NEDHANG if rader else 0.0
 
 
 def drag_for_text(text: str, x: float, y: float, bredd: float, max_rader: int) -> list[Drag]:

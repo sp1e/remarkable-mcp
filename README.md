@@ -28,7 +28,7 @@ Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och 
 |---|---|
 | `remarkable-blad` | Beslutsblad och orderbok för HK-47: `skapa`, `las`, `aktiva`, `order`, `order-klar <sida>` |
 | `remarkable-ritplatta` | Gör pennan till en Windows-penna med tryck och lutning. `--liggande` för liggande platta |
-| `remarkable-riddle` | Du skriver i boken `Riddle`, och Claude svarar med bläck på sidan. `kalibrera` mäter pennans axlar |
+| `remarkable-riddle` | Du skriver i boken `Riddle`, och Claude svarar med bläck på sidan. `kalibrera` mäter pennans axlar, `kalibrera-skarm` skärmen, och `--pdf NAMN` svarar i en PDF:s marginal |
 | `remarkable-prov` | Kontrollerar plattfakta efter en OS-uppdatering och säger vilken funktion som går sönder. `--alla` läser alla sidor, `--runda` skriver bara nytt OS och fel, `--skriv` ritar ett märke i öppna `Riddle` |
 | `remarkable-tidsmaskin` | Sparar en dagsbild av de dokument som ändrats |
 | `remarkable-demon` | Bygger och styr AB13-demonen: `bygg`, `installera`, `pennlogg`, `stoppa` |
@@ -98,6 +98,22 @@ och minne, i en tom mapp. Svaret skrivs under det du skrev.
   `skiss.py` avvisar allt annat. Då skrivs texten ändå, med en mening om att skissen saknas. På fem syntetiska sidor
   hamnade Claudes pilar i snitt 10 bildpunkter fel med rutnätet som bara finns i bilden till Claude, och som mest 30.
 - Appens verktygsfält tar drag som börjar närmare vänsterkanten än 113 bildpunkter. Riddle håller 160.
+
+### Riddle i en PDF
+
+1. Håll plattan upprätt, öppna boken `Riddle` på en tom sida och kör `remarkable-riddle kalibrera-skarm`.
+   Projektet ritar fyra kryss och letar upp dem i skärmbilden. Avbildningen sparas i `skarm.json` i datamappen.
+2. Kör `remarkable-riddle --pdf "Albanien i lager"` och öppna PDF:en.
+3. Skriv frågan i marginalen och lyft pennan.
+
+Claude får skärmen med frågan inramad i rött. Svaret skrivs på den tomma ytan närmast under frågan, räknad ur
+skärmbilden i rutor om 20 bildpunkter. Ytan håller 160 bildpunkter från vänsterkanten, 40 från högerkanten och 120
+från toppen och botten. Zoom och panorering spelar ingen roll, eftersom allt räknas i skärmens koordinater.
+
+- Utan `skarm.json` nekas PDF-läget. Kalibreringen kräver stående läge.
+- Hittas ingen tom yta som rymmer svaret kommer det som PDF via USB-webben.
+- Skärmbilden nekas när en spärrad bok är öppen, och då svarar Riddle inte.
+- Omätt på plattan: kalibreringen med kryss, svar i en riktig PDF och läget upp och ned.
 
 ## Krav
 
