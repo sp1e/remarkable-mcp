@@ -8,6 +8,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
 import re
 import socket
 import subprocess
@@ -79,7 +80,7 @@ def _i_omgangar(poster: list[str]) -> Iterable[str]:
 
 def ssh_argv(vard: str, nyckel: str, kommando: str) -> list[str]:
     """HostKeyAlias: varje adress prövas mot nyckeln från USB, så att en annan enhet på nätet nekas."""
-    return ["ssh", "-F", "none", "-i", nyckel, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+    return [os.environ.get("REMARKABLE_SSH", "ssh"), "-F", "none", "-i", nyckel, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
             "-o", "ConnectTimeout=6", "-o", "StrictHostKeyChecking=accept-new",
             "-o", f"HostKeyAlias={USB_VARD}", f"root@{vard}", kommando]
 

@@ -225,3 +225,13 @@ def test_adressen_valjs_vid_varje_anrop(monkeypatch):
     platta.os_version()
     platta.os_version()
     assert anrop == ["root@usb", "root@wlan"]
+
+
+def test_ssh_binaren_gar_att_valja(monkeypatch):
+    monkeypatch.setenv("REMARKABLE_SSH", r"C:\Git-snabb\usr\bin\ssh.exe")
+    assert ssh_argv("10.11.99.1", "nyckel", "ls")[0] == r"C:\Git-snabb\usr\bin\ssh.exe"
+
+
+def test_utan_val_anvands_ssh_pa_path(monkeypatch):
+    monkeypatch.delenv("REMARKABLE_SSH", raising=False)
+    assert ssh_argv("10.11.99.1", "nyckel", "ls")[0] == "ssh"

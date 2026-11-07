@@ -125,6 +125,7 @@ Kör `rm-ssh-over-wlan off` innan du tar plattan till ett annat nät.
 | `REMARKABLE_SSH_NYCKEL` | Privat nyckel | `~/.ssh/remarkable_ed25519` |
 | `REMARKABLE_DATA` | Mapp för sparad text, cache, kalibrering och utkorg | `~/.remarkable-mcp` |
 | `REMARKABLE_GO` | Sökväg till `go` för `remarkable-demon` | `go` på PATH |
+| `REMARKABLE_SSH` | Sökväg till `ssh`. Binären kan avgöra hastigheten: den tog 12,4 s per anrop från `C:\Program Files\Git`, 4,5 s från `System32\OpenSSH` och 1,0 s från en kopia utanför `Program Files` på samma dator | `ssh` på PATH |
 
 ## Begränsningar
 

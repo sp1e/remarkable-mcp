@@ -155,10 +155,13 @@ def kontrollera_webb(svarar: Callable[[], bool]) -> Utfall:
     return Utfall("USB-webben", VARNING, "USB-webben svarar inte. Slå på den under Settings > Storage.", (UPPLADDNING,))
 
 
-def kontrollera_lasning(tjanst: Anteckningar, alla: bool) -> Utfall:
+def kontrollera_lasning(tjanst: Anteckningar, alla: bool, forlopp: Callable[[str], None] = lambda _: None) -> Utfall:
     lasta = trasiga = 0
-    for post in tjanst.lista()[:None if alla else PROVDOKUMENT]:
-        for nummer in range(1, (post["sidor"] if alla else min(post["sidor"], 1)) + 1):
+    poster = tjanst.lista()[:None if alla else PROVDOKUMENT]
+    for plats, post in enumerate(poster, 1):
+        sidor = post["sidor"] if alla else min(post["sidor"], 1)
+        forlopp(f"Dokument {plats} av {len(poster)}: {sidor} sidor")
+        for nummer in range(1, sidor + 1):
             try:
                 tjanst.sida(post["id"], nummer)
                 lasta += 1
@@ -182,7 +185,7 @@ def webb_svarar(adress: str) -> bool:
 
 
 def helt_prov(platta: Platta, tjanst: Anteckningar, sparrade: set[str], webb: Callable[[], bool],
-              alla: bool = False) -> tuple[list[Utfall], dict]:
+              alla: bool = False, forlopp: Callable[[str], None] = lambda _: None) -> tuple[list[Utfall], dict]:
     """Utfallen plus mätpaketet för de plattfakta idéerna behöver."""
     fakta = platta.fakta()
     metadata = platta.metadata()
@@ -197,7 +200,7 @@ def helt_prov(platta: Platta, tjanst: Anteckningar, sparrade: set[str], webb: Ca
     utfall += [kontrollera_sparren(metadata, [d.id for d, _ in poster], sparrade),
                kontrollera_rm(tjanst.skrivna_sidfiler(PROVSIDFILER)),
                kontrollera_pdf([c for _, c in poster if c.get("fileType") == "pdf"]),
-               kontrollera_lasning(tjanst, alla)]
+               kontrollera_lasning(tjanst, alla, forlopp)]
     storlekar = platta.storlekar(d.id for d, _ in poster)
     matning["storlek_kb"] = {"dokument": len(storlekar), "summa": sum(storlekar.values()),
                              "storsta": max(storlekar.values(), default=0)}
@@ -306,7 +309,8 @@ def main() -> int:
                           date.today().isoformat())
             print("\n".join(rader), end="\n" if rader else "")
             return 0
-        utfall, matning = helt_prov(platta, tjanst, sparrade, webb, argument.alla)
+        utfall, matning = helt_prov(platta, tjanst, sparrade, webb, argument.alla,
+                                    partial(print, file=sys.stderr, flush=True))
         _skriv_ut(utfall, matning, data / "prov")
         _skriv_lage(data / "prov" / "lage.json", platta.os_version(), date.today().isoformat())
         return huvudstatus(utfall)

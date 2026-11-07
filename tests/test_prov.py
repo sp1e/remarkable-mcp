@@ -6,7 +6,7 @@ from test_tjanst import JOBB as JOBB_I_TJANST, FalskPlatta
 from remarkable_mcp.lager import Textlager
 from remarkable_mcp.platta import Platta
 from remarkable_mcp.prov import (FEL, OK, RIDDLE, RITPLATTA, SPARREN, TESTAD_OS, UPPLADDNING, VARNING, Utfall,
-                                 huvudstatus, kontrollera_dd, kontrollera_enheter, kontrollera_logg,
+                                 huvudstatus, kontrollera_dd, kontrollera_enheter, kontrollera_lasning, kontrollera_logg,
                                  kontrollera_metadata, kontrollera_os, kontrollera_pdf, kontrollera_rm,
                                  kontrollera_sparren, kontrollera_stat, kontrollera_verktyg, kontrollera_webb,
                                  helt_prov, per_funktion, runda, skrivprov)
@@ -287,3 +287,28 @@ def test_provet_laser_aldrig_sparrat_innehall(tmp_path):
     prov(platta, tmp_path, {"Jobb"})
     assert JOBB_I_TJANST not in platta.begarda_content
     assert not any(dok == JOBB_I_TJANST for dok, _ in platta.begarda_sidor)
+
+
+class _Sidtjanst:
+    def __init__(self, sidor):
+        self._sidor = sidor
+        self.lasta = []
+
+    def lista(self):
+        return [{"id": id_, "sidor": sidor} for id_, sidor in self._sidor.items()]
+
+    def sida(self, id_, nummer):
+        self.lasta.append((id_, nummer))
+
+
+def test_lasningen_visar_forlopp_per_dokument():
+    rader = []
+    tjanst = _Sidtjanst({"a": 2, "b": 1})
+    utfall = kontrollera_lasning(tjanst, True, rader.append)
+    assert rader == ["Dokument 1 av 2: 2 sidor", "Dokument 2 av 2: 1 sidor"]
+    assert utfall.status == OK
+    assert len(tjanst.lasta) == 3
+
+
+def test_lasningen_klarar_sig_utan_forlopp():
+    assert kontrollera_lasning(_Sidtjanst({"a": 1}), False).status == OK
