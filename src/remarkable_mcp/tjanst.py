@@ -16,7 +16,7 @@ from remarkable_mcp.katalog import (Dokument, Katalog, bygg_katalog, dokument_i_
 from remarkable_mcp.lager import Textlager
 from remarkable_mcp.pdfsidor import pdfsida
 from remarkable_mcp.penna import las_kalibrering
-from remarkable_mcp.platta import SKARM_BREDD, SKARM_HOJD, Platta
+from remarkable_mcp.platta import SKARM_BREDD, SKARM_HOJD, UPP_OCH_NED, Platta
 from remarkable_mcp.rendering import Bakgrund, OlasbarSida, Sidbild, Streck, las_streck, rendera
 from remarkable_mcp.tidsmaskin import DATUM, MAX_ARKIV_KB, Arkiv, Tidsmaskin
 
@@ -52,8 +52,15 @@ def _utdrag(text: str, position: int, langd: int) -> str:
     return text[start:position + langd + UTDRAG].replace("\n", " ")
 
 
-def bgra_till_png(data: bytes) -> bytes:
+VRIDNING = {UPP_OCH_NED: Image.Transpose.ROTATE_180, "Landscape": Image.Transpose.ROTATE_90,
+            "InvertedLandscape": Image.Transpose.ROTATE_270}
+
+
+def bgra_till_png(data: bytes, orientering: str = "Portrait") -> bytes:
+    """Panelens bild vriden som du håller plattan. Liggande lägen är omätta."""
     bild = Image.frombuffer("RGBA", (SKARM_BREDD, SKARM_HOJD), data, "raw", "BGRA", 0, 1).convert("RGB")
+    if orientering in VRIDNING:
+        bild = bild.transpose(VRIDNING[orientering])
     ut = io.BytesIO()
     bild.save(ut, "PNG", compress_level=1)
     return ut.getvalue()
@@ -118,7 +125,7 @@ class Anteckningar:
         bild = self._platta.skarm()
         if self._tillaten_oppen() != oppen:
             raise Nekad(SKARM_NEKAD)
-        return bgra_till_png(bild)
+        return bgra_till_png(bild, self._platta.orientering())
 
     def _stampel(self, dokument_id: str, sida_id: str) -> str | None:
         return self._platta.skrivna_sidor([dokument_id]).get((dokument_id, sida_id))

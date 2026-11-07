@@ -34,7 +34,7 @@ from remarkable_mcp.handstil import RADHOJD, Drag, drag_for_text
 from remarkable_mcp.penna import (ENHET_BERORING, ENHET_PENNA, Kalibrering, Lutningsvakt, Penntolk, Pennlage,
                                   Pennskrivare, drag_som_paket, kalibrering_ur_par, las_kalibrering,
                                   spara_kalibrering, strom)
-from remarkable_mcp.platta import Platta, PlattanSvararInte
+from remarkable_mcp.platta import STAENDE, UPP_OCH_NED, Platta, PlattanSvararInte
 from remarkable_mcp.rendering import BREDD, HOJD
 from remarkable_mcp.server import bygg_tjanst, datamapp, ssh_nyckel, vard
 from remarkable_mcp.skiss import MARGINAL, SKALA, OgiltigSkiss, dela_svar, skissens_drag
@@ -281,6 +281,8 @@ def fraga_claude(mapp: Path) -> Callable[[bytes, list[str]], str]:
 class Oppet(Protocol):
     def oppet_dokument(self) -> str | None: ...
 
+    def orientering(self) -> str: ...
+
 
 class Riddle:
     def __init__(self, platta: Oppet, bok_id: str, kalibrering: Kalibrering | None,
@@ -294,6 +296,7 @@ class Riddle:
         self._skriv = skriv
         self._reserv = reserv
         self._historik: deque[str] = deque(maxlen=MINNE)
+        self._lage = STAENDE
 
     @property
     def bok_id(self) -> str:
@@ -302,9 +305,13 @@ class Riddle:
     def oppen(self) -> bool:
         return self._platta.oppet_dokument() == self._bok_id
 
+    def _vrid(self, punkt: tuple[float, float]) -> tuple[float, float]:
+        """Pennan följer panelen, sidan följer sensorn. Upp och ned speglas båda axlarna."""
+        return (-punkt[0], HOJD - punkt[1]) if self._lage == UPP_OCH_NED else punkt
+
     def i_hornet(self, x: int, y: int) -> bool:
-        """Sudd i sidans nedre högra hörn skickar frågan direkt."""
-        sida_x, sida_y = (self._kalibrering or Kalibrering()).fran_enhet(x, y)
+        """Sudd i sidans nedre högra hörn skickar frågan direkt. Läget är det från senaste frågan."""
+        sida_x, sida_y = self._vrid((self._kalibrering or Kalibrering()).fran_enhet(x, y))
         return sida_x >= BREDD / 2 - HORN and sida_y >= HOJD - HORN
 
     def svara(self, drag: list[PennDrag], vakt: Vakt, avbryt: Callable[[], bool],
@@ -312,8 +319,12 @@ class Riddle:
         """Svarar på en fråga. Handskrift lämnar datorn bara när boken bevisligen är öppen."""
         if not self.oppen():
             return "fel bok"
+        lage = self._platta.orientering()
+        if lage not in (STAENDE, UPP_OCH_NED):
+            return "liggande"
+        self._lage = lage
         kalibrering = self._kalibrering or Kalibrering()
-        sida = [[kalibrering.fran_enhet(*p) for p in d] for d in drag]
+        sida = [[self._vrid(kalibrering.fran_enhet(*p)) for p in d] for d in drag]
         ut = io.BytesIO()
         med_rutnat(rita_drag(sida)).save(ut, format="PNG")
         text, skiss = las_svar(self._fraga(ut.getvalue(), list(self._historik)))
@@ -337,7 +348,7 @@ class Riddle:
         svar = skiss + drag_for_text(text, MARGINAL - BREDD / 2, y, bredd, int((HOJD - MARGINAL - y) / RADHOJD))
         if not self.oppen():
             return "fel bok"
-        if not self._skriv([[kalibrering.till_enhet(*p) for p in d] for d in svar], avbryt):
+        if not self._skriv([[kalibrering.till_enhet(*self._vrid(p)) for p in d] for d in svar], avbryt):
             return "avbrutet"
         vakt.notera_botten(max((p[1] for d in svar for p in d), default=botten))
         return "skrivet"

@@ -38,6 +38,8 @@ Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och 
 
 `remarkable_skarm` och `remarkable-skarm` läser skärmbilden ur appens minne över SSH. Överföringen tog 3,3 s med ledig dator och hela hämtningen 56 s när datorn gick på 100 % CPU. Bilden väger 0,2 MB packad. Inget skrivs till plattan.
 
+Plattan vrider sidan efter hur du håller den, och projektet vrider bilden likadant enligt appens logg. Upp och ned är mätt. Liggande lägen är omätta, och bilden kan då ligga åt fel håll.
+
 Du får bilden bara medan en tillåten bok är öppen. Projektet kontrollerar boken före och efter läsningen, och kastar bilden om boken bytts. Biblioteket nekas, eftersom det visar namnen i spärrade mappar. Den lokala sidan lyssnar bara på `127.0.0.1` och svarar bara på det värdnamnet eller `localhost`.
 
 Spärren känner till den öppna boken och inget annat. En meny eller ett flyttfönster i en tillåten bok kan visa namn på andra dokument, och de namnen följer med i bilden.
@@ -144,6 +146,7 @@ Kör `rm-ssh-over-wlan off` innan du tar plattan till ett annat nät.
 - EPUB läses inte.
 - Lutning är det som avslöjar en riktig penna under Riddles skrivning. Ger pennan ingen lutning blandas strecken.
 - Servern tog 13 till 42 s att starta när datorn gick på 100 % CPU, nära MCP:s gräns på 30 s.
+- Riddle svarar när plattan står upp eller upp och ned, aldrig när den ligger ned.
 
 ## Provat på plattan
 

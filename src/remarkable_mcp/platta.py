@@ -35,6 +35,8 @@ BLOCK = 1024 * 1024
 MAX_SIDFIL = 32 * BLOCK
 MAX_PDF = 128 * BLOCK
 SKARM_BREDD, SKARM_HOJD = 1404, 1872
+STAENDE, UPP_OCH_NED = "Portrait", "InvertedPortrait"
+ORIENTERING = re.compile(r"Setting new orientation (\w+)")
 SKARM_BYTE = SKARM_BREDD * SKARM_HOJD * 4
 SKARM_HOPP = 64
 MALLOC_HUVUD = 16
@@ -201,6 +203,13 @@ class Platta:
             elif handelse["stangd"] == oppet:
                 oppet = None
         return None if last else oppet
+
+    def orientering(self) -> str:
+        """Hur appen vänder bilden. Plattan vrider sig efter sensorn och loggar varje byte."""
+        svar = self._kor("p=$(pidof xochitl) && journalctl -b _PID=$p -o cat --no-pager 2>/dev/null "
+                         "| grep 'Setting new orientation' | tail -n 1").decode("utf-8", "replace")
+        lagen = ORIENTERING.findall(svar)
+        return lagen[-1] if lagen else STAENDE
 
     def _minne(self, pid: int, adress: int, antal: int, packa: bool = False) -> bytes:
         forsta = adress // SIDA_BYTE

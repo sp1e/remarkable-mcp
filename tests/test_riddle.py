@@ -204,6 +204,43 @@ class FalskPlatta:
     def oppet_dokument(self):
         return self.oppet
 
+    def orientering(self):
+        return "Portrait"
+
+
+class UppOchNed(FalskPlatta):
+    def orientering(self):
+        return "InvertedPortrait"
+
+
+def test_upp_och_ned_hamnar_svaret_under_fragan_som_du_ser_den():
+    """Mätt 7/11: plattan vrider bilden efter sensorn, men pennans koordinater följer panelen."""
+    riddle, skrivna = _riddle(UppOchNed())
+    assert riddle.svara([[(4000, 10000), (5000, 10000)]], ny_vakt(), lambda: False) == "skrivet"
+    assert skrivna and all(y < 10000 for d in skrivna for _, y in d)
+
+
+def test_upp_och_ned_far_claude_fragan_ratt_vand():
+    bilder: list = []
+    riddle = Riddle(UppOchNed(), "bok", Kalibrering(), lambda png, historik: bilder.append(png) or "Hej",
+                    lambda drag, avbryt: True, lambda drag: None)
+    riddle.svara([[(4000, 10000), (5000, 10000)]], ny_vakt(), lambda: False)
+    bild = Image.open(io.BytesIO(bilder[0])).convert("L")
+    rader = [y for y in range(HOJD) if bild.crop((0, y, BREDD, y + 1)).getextrema()[0] < 100]
+    assert rader and max(rader) < HOJD / 2
+
+
+def test_liggande_platta_far_inget_svar():
+    class Liggande(FalskPlatta):
+        def orientering(self):
+            return "Landscape"
+
+    fragor: list = []
+    riddle = Riddle(Liggande(), "bok", Kalibrering(), lambda png, historik: fragor.append(png) or "Hej",
+                    lambda drag, avbryt: True, lambda drag: None)
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "liggande"
+    assert fragor == []
+
 
 def _riddle(platta=None, svar="Hej Simon.", skriv=None, reserv=None):
     skrivna: list = []

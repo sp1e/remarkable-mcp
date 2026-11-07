@@ -36,9 +36,12 @@ class Minne:
         self.rader = rader
         self.start = start
         self.kommandon = []
+        self.logg = ""
 
     def __call__(self, kommando):
         self.kommandon.append(kommando)
+        if "orientation" in kommando:
+            return self.logg.encode()
         if "grep" in kommando:
             return ("321\n" + "\n".join(self.rader) + "\n").encode()
         delar = dict(d.split("=") for d in kommando.split() if d.startswith(("skip=", "count=")))
@@ -98,6 +101,18 @@ def test_flera_drm_grupper_ger_omradet_efter_den_sista():
     assert Platta(Minne(block(SKARM_BYTE + 1264) + BILD, rader=rader)).skarm() == BILD
 
 
+def test_laget_ur_appens_logg():
+    """Mätt 7/11: plattan vrider sig efter sensorn och loggar 'Setting new orientation InvertedPortrait'."""
+    minne = Minne(b"")
+    minne.logg = ("Setting new orientation Landscape (setOrientation /src/orientationwrapper.cpp:82)\n"
+                  "Setting new orientation InvertedPortrait (setOrientation /src/orientationwrapper.cpp:82)\n")
+    assert Platta(minne).orientering() == "InvertedPortrait"
+
+
+def test_utan_loggrad_star_plattan_upp():
+    assert Platta(Minne(b"")).orientering() == "Portrait"
+
+
 def test_png_har_skarmens_storlek_och_ratt_farg():
     bild = Image.open(io.BytesIO(bgra_till_png(bytes([255, 0, 0, 255]) * (SKARM_BYTE // 4))))
     assert bild.size == (1404, 1872)
@@ -109,13 +124,18 @@ class SkarmPlatta(FalskPlatta):
         super().__init__()
         self.oppna = list(oppna)
         self.lasningar = 0
+        self.lage = "Portrait"
+        self.bild = BILD
 
     def oppet_dokument(self):
         return self.oppna.pop(0)
 
+    def orientering(self):
+        return self.lage
+
     def skarm(self):
         self.lasningar += 1
-        return BILD
+        return self.bild
 
 
 def _tjanst(tmp_path, *oppna):
@@ -126,6 +146,18 @@ def _tjanst(tmp_path, *oppna):
 def test_tillaten_bok_ger_bilden(tmp_path):
     _, tjanst = _tjanst(tmp_path, FRI, FRI)
     assert tjanst.skarm().startswith(b"\x89PNG")
+
+
+RODD_FORST = bytes([0, 0, 255, 255]) + bytes([255]) * (SKARM_BYTE - 4)
+
+
+@pytest.mark.parametrize(("lage", "rod"), [("Portrait", (0, 0)), ("InvertedPortrait", (1403, 1871))])
+def test_bilden_visas_som_du_haller_plattan(tmp_path, lage, rod):
+    platta, tjanst = _tjanst(tmp_path, FRI, FRI)
+    platta.lage, platta.bild = lage, RODD_FORST
+    bild = Image.open(io.BytesIO(tjanst.skarm())).convert("RGB")
+    assert bild.getpixel(rod) == (255, 0, 0)
+    assert bild.size == (1404, 1872)
 
 
 @pytest.mark.parametrize("oppen", [None, JOBB], ids=["ingen bok eller biblioteket", "spärrad bok"])
