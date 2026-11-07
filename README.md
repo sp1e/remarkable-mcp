@@ -57,10 +57,10 @@ på plattan, och kräver Go på datorn. Ingen tjänst installeras och rot-partit
   först när nästa avläsning visar samma bok, och loggen rymmer högst 8 MiB per dokument. Med loggen och kalibreringen
   får `remarkable_animera` din takt, om minst 80 % av dragen går att para ihop.
 - `remarkable-demon stoppa` stoppar pennloggen och alla demonprocesser.
-- Knappen "Fråga Claude" (`xovi/fragaClaude.qmd`) skapar `/run/ab13-fraga`. Demonen tar bort filen inom två sekunder
-  och Riddle skickar det som står på sidan, som suddet i hörnet. Knappen kräver Xovi med `qt-resource-rebuilder` och
-  `qt-command-executor` från asivery/rm-xovi-extensions, och den är oprovad. Utan Xovi går samma signal att ge med
-  `touch /run/ab13-fraga` över SSH.
+- Knappen "Fråga Claude" (`xovi/fragaClaude.qmd`) är en svart ruta med texten AI i snabbinställningarna, som du
+  öppnar genom att dra nedåt från överkanten. Trycket skapar `/run/ab13-fraga`. Demonen tar bort filen inom två
+  sekunder och Riddle skickar det som står på sidan, som suddet i hörnet. Knappen kräver Xovi (se nedan). Utan Xovi går
+  samma signal att ge med `touch /run/ab13-fraga` över SSH.
 
 Demonen läser indataenheterna och skriver aldrig till dem. Riddle utan `--demon` använder vägen med två `cat`-processer.
 
@@ -97,10 +97,33 @@ att samma adress fungerar på plattan. Proxyn hämtar läget ur privata HK-47 (`
 
 - Proxyn svarar bara på `GET /panel.json`. Andra metoder ger 405 och andra sökvägar 404, så plattan kan aldrig skicka
   order eller beslut till HK-47. Tunneln binder bara `127.0.0.1` på plattan.
+- Tunneln faller när plattan somnar. `remarkable-panel` startar en ny var tionde sekund tills plattan svarar igen.
 - `--utan-tunnel` kör bara proxyn, till exempel mot emulatorn.
 - Appen i `appload/hk47-panel` visar läget och hämtar det igen varje minut. Bygg `resources.rcc` med
-  `appload/hk47-panel/bygg.sh` (Qt6 `rcc` i Docker). Appen kräver Xovi med AppLoad (asivery/rm-appload, GPL-3.0) på
-  plattan, och Xovi installeras bara efter ditt ja.
+  `appload/hk47-panel/bygg.sh` (Qt6 `rcc` i Docker) och lägg `manifest.json`, `icon.png` och `resources.rcc` i
+  `/home/root/xovi/exthome/appload/hk47-panel/`. Du öppnar appen under AppLoad i plattans meny.
+
+## Xovi på plattan
+
+Knappen och panelen kräver Xovi, som laddar tillägg i plattans app. Installationen ligger bara i `/home/root/xovi`, och
+Xovi startar aldrig när plattan startar. En omstart av plattan ger alltså originalet tillbaka, utan knapp och panel.
+Mätt på 3.29.1.0 den 7 november 2026.
+
+| Del | Version | sha512 (början) |
+|---|---|---|
+| asivery/xovi, `xovi-aarch64.so` | 0.3.3 | `0843529de6871c77` |
+| asivery/rm-xovi-extensions, `xovi-ext-aarch64.tar.gz` | v19-23052026 | `42f02eb0b7363ec5` |
+| asivery/rm-appload, `appload-aarch64.tar.gz` | 0.6.0 | `754c5add1c34e736` |
+
+- I `/home/root/xovi/extensions.d` ligger `qt-resource-rebuilder.so`, `qt-command-executor.so` och `appload.so`.
+- `qt-resource-rebuilder` behöver en hashtabell per OS-version. Bygg den med
+  `echo | timeout 600 /home/root/xovi/rebuild_hashtable`, som startar om appen och väntar på att du låser upp.
+  Efter en OS-uppdatering byggs tabellen om innan Xovi startas.
+- Knappens fil läggs i `/home/root/xovi/exthome/qt-resource-rebuilder/`.
+- `/home/root/xovi/start` startar Xovi efter varje omstart, och plattan låses då. `/home/root/xovi/stock` startar appen
+  utan Xovi.
+- Kontroll: `tr "\0" "\n" < /proc/$(pidof xochitl)/environ | grep LD_PRELOAD` ska visa `xovi.so`, och journalen för
+  `xochitl` ska visa `Loading file fragaClaude.qmd` och `[AppLoad]: Loaded app root …/hk47-panel`.
 
 ## Emulatorn
 

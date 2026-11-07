@@ -1,5 +1,6 @@
-; Knappen "Fråga Claude" (idé 10). OPROVAD: kräver Xovi med tilläggen qt-resource-rebuilder och
-; qt-command-executor (asivery/rm-xovi-extensions, GPL-3.0) på plattan. Xovi installeras bara efter Simons ja.
+; Knappen "Fråga Claude" (idé 10): en ruta i snabbinställningarna (ToggleGrid.qml och ToggleColumn.qml). Kräver Xovi
+; med tilläggen qt-resource-rebuilder och qt-command-executor (asivery/rm-xovi-extensions, GPL-3.0). Provad på 3.29.1.0
+; den 7 november 2026: trycket skapade /run/ab13-fraga.
 ;
 ; Trycket skapar /run/ab13-fraga. AB13-demonen ser filen inom två sekunder, tar bort den och skickar det som står
 ; på sidan till Riddle, som suddet i nedre högra hörnet. Knappen kör inget annat.
