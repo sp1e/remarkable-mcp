@@ -124,6 +124,13 @@ class Platta:
             raise PlattanSvararInte("PDF-filen är för stor för att hämtas.")
         return data
 
+    def arkiv(self, dokument_id: str) -> bytes:
+        """Dokumentets sidor och beskrivningsfiler som tar. PDF-filen och tumnaglarna följer inte med."""
+        d = _giltigt(dokument_id)
+        return self._kor(f'cd {MAPP} || exit 1; set --; for f in {d} {d}.metadata {d}.content {d}.pagedata; do '
+                         f'if [ -e "$f" ]; then set -- "$@" "$f"; fi; done; '
+                         f'if [ $# -gt 0 ]; then tar cf - "$@"; fi')
+
     def skrivna_sidor(self, dokument_ids: Iterable[str]) -> dict[tuple[str, str], str]:
         """Stämpel (storlek-ändringstid) för varje sida med en .rm-fil i de angivna dokumenten."""
         ids = [_giltigt(i) for i in dokument_ids]

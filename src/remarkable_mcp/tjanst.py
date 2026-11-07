@@ -1,19 +1,33 @@
 """Det verktygen faktiskt gör. All åtkomst passerar katalogens spärr."""
 from __future__ import annotations
 
+import hashlib
+import io
+import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from PIL import Image
+
 from remarkable_mcp.animering import animerad_svg
-from remarkable_mcp.katalog import Dokument, Katalog, bygg_katalog, pdf_sida, saknade_sparrar, sidor_i_ordning
+from remarkable_mcp.katalog import (Dokument, Katalog, bygg_katalog, dokument_i_sparrad_mapp, pdf_sida,
+                                    saknade_sparrar, sidor_i_ordning)
 from remarkable_mcp.lager import Textlager
 from remarkable_mcp.pdfsidor import pdfsida
 from remarkable_mcp.platta import Platta
 from remarkable_mcp.rendering import Bakgrund, OlasbarSida, Sidbild, Streck, las_streck, rendera
+from remarkable_mcp.tidsmaskin import DATUM, MAX_ARKIV_KB, Arkiv, Tidsmaskin
 
 MAX_TEXT = 200_000
 UTDRAG = 80
 FILTYPER = {"notebook", "pdf"}
+OGILTIGA_FILTECKEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+MAX_FILNAMN = 80
+PDF_DPI = 226
+INGEN_BILD = "Ingen bild finns för det dokumentet och datumet."
+
+logg = logging.getLogger(__name__)
 
 
 class Nekad(Exception):
@@ -40,18 +54,22 @@ class Anteckningar:
         self._lager = lager
         self._sparrade = sparrade_mappar
         self._data = Path(data)
+        self._tid = Tidsmaskin(self._data / "tidsmaskin")
 
     @property
     def utkorg(self) -> Path:
         return self._data / "utkorg"
 
-    def _katalog(self) -> Katalog:
+    def _metadata(self) -> dict[str, dict]:
         metadata = self._platta.metadata()
         saknade = saknade_sparrar(metadata, self._sparrade)
         if saknade:
             raise Nekad(f"Hittar ingen spärrad mapp som heter {', '.join(sorted(saknade))} på plattan. "
                         "Kontrollera REMARKABLE_SPARRADE_MAPPAR, så att en omdöpt mapp inte blir läsbar.")
-        return bygg_katalog(metadata, self._sparrade)
+        return metadata
+
+    def _katalog(self) -> Katalog:
+        return bygg_katalog(self._metadata(), self._sparrade)
 
     def tillatna_med_content(self) -> list[tuple[Dokument, dict]]:
         """Tillåtna anteckningsböcker och PDF:er. Spärrade dokuments innehåll hämtas aldrig."""
@@ -154,6 +172,69 @@ class Anteckningar:
                 if position >= 0:
                     traffar.append({**bas, "sida": nummer, "utdrag": _utdrag(text, position, len(nal))})
         return traffar
+
+    def ogonblicksbild(self, datum: str) -> dict:
+        """Sparar tillåtna dokument som ändrats sedan förra bilden. Spärrade dokument nås aldrig."""
+        poster = self.tillatna_med_content()
+        skrivna = self._platta.skrivna_sidor(d.id for d, _ in poster)
+        storlekar = self._platta.storlekar(d.id for d, _ in poster)
+        sparade, for_stora = 0, []
+        for dokument, content in poster:
+            sidor = sorted(f"{s}={v}" for (d, s), v in skrivna.items() if d == dokument.id)
+            stampel = hashlib.sha256(f"{dokument.andrad}|{sidor}".encode()).hexdigest()
+            if self._tid.stampel(dokument.id) == stampel:
+                continue
+            if storlekar.get(dokument.id, 0) > MAX_ARKIV_KB:
+                for_stora.append(dokument.namn)
+                continue
+            self._spara_pdf(dokument.id, content)
+            self._tid.spara(dokument, datum, stampel, self._platta.arkiv(dokument.id))
+            sparade += 1
+        return {"sparade": sparade, "for_stora": for_stora}
+
+    def _spara_pdf(self, dokument_id: str, content: dict) -> None:
+        if content.get("fileType") == "pdf":
+            try:
+                self._pdf(dokument_id)
+            except OlasbarSida as fel:
+                logg.warning("Bilden av %s saknar PDF-filen: %s", dokument_id, fel)
+
+    def _arkiv(self, dokument_id: str, datum: str) -> Arkiv:
+        """Dagens spärr gäller gamla bilder. Ett raderat dokument går att läsa, ett spärrat aldrig."""
+        if not DATUM.fullmatch(datum):
+            raise Nekad("Datum skrivs ÅÅÅÅ-MM-DD.")
+        arkiv = None
+        if dokument_id not in dokument_i_sparrad_mapp(self._metadata(), self._sparrade):
+            arkiv = self._tid.oppna(dokument_id, datum)
+        if arkiv is None:
+            raise Nekad(INGEN_BILD)
+        return arkiv
+
+    def _gammal_bild(self, arkiv: Arkiv, sida_id: str) -> Sidbild:
+        return rendera(arkiv.sida(sida_id), self._bakgrund(arkiv.dokument.id, arkiv.content(), sida_id))
+
+    def gammal_sida(self, dokument_id: str, nummer: int, datum: str) -> Sida:
+        arkiv = self._arkiv(dokument_id, datum)
+        sidor = arkiv.sidor()
+        return Sida(arkiv.dokument, nummer, len(sidor), self._gammal_bild(arkiv, self._sida_id(sidor, nummer)), None)
+
+    def historik(self) -> list[dict]:
+        """Dokument med sparade bilder, också raderade. Det som nu ligger i en spärrad mapp visas inte."""
+        sparrade = dokument_i_sparrad_mapp(self._metadata(), self._sparrade)
+        return [rad for rad in self._tid.historik() if rad["id"] not in sparrade]
+
+    def aterstall(self, dokument_id: str, datum: str) -> Path:
+        """Lägger dokumentet som det såg ut den dagen som PDF i utkorgen. Inget skrivs till plattan."""
+        arkiv = self._arkiv(dokument_id, datum)
+        bilder = [Image.open(io.BytesIO(b.png)).convert("RGB")
+                  for b in (self._gammal_bild(arkiv, s) for s in arkiv.sidor()) if not b.tom]
+        if not bilder:
+            raise Nekad("Dokumentet har inga skrivna sidor den dagen.")
+        namn = OGILTIGA_FILTECKEN.sub("_", arkiv.dokument.namn)[:MAX_FILNAMN]
+        fil = self.utkorg / f"{namn} {arkiv.datum}.pdf"
+        fil.parent.mkdir(parents=True, exist_ok=True)
+        bilder[0].save(fil, format="PDF", save_all=True, append_images=bilder[1:], resolution=PDF_DPI)
+        return fil
 
     def nytt(self) -> list[dict]:
         """Anteckningsböcker med skrivna sidor som saknar aktuell sparad text."""

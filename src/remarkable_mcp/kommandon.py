@@ -13,6 +13,7 @@ import logging
 import os
 import sys
 import urllib.error
+from datetime import date
 from pathlib import Path
 
 from remarkable_mcp.beslutsblad import Beslutsblad, HkKlient
@@ -54,6 +55,19 @@ def main() -> int:
     try:
         print(json.dumps(kor(argument, blad, bok, text), ensure_ascii=False))
     except (Nekad, PlattanSvararInte, OlasbarSida, Avvisad, urllib.error.URLError, OSError) as fel:
+        print(str(fel), file=sys.stderr)
+        return 1
+    return 0
+
+
+def tidsmaskin() -> int:
+    """remarkable-tidsmaskin: sparar dagens bild av de dokument som ändrats."""
+    sys.stdout.reconfigure(encoding="utf-8")
+    logging.basicConfig(level=logging.WARNING)
+    logging.getLogger("rmscene").setLevel(logging.ERROR)
+    try:
+        print(json.dumps(bygg_tjanst(os.environ).ogonblicksbild(date.today().isoformat()), ensure_ascii=False))
+    except (Nekad, PlattanSvararInte, OSError) as fel:
         print(str(fel), file=sys.stderr)
         return 1
     return 0

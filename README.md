@@ -13,11 +13,13 @@ Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och 
 |---|---|
 | `remarkable_lista` | Listar anteckningsböcker och PDF:er, senast ändrad först |
 | `remarkable_sok` | Söker i titlar och sparad text |
-| `remarkable_sida` | Hämtar en sida som bild i äkta färg, med PDF-sidan under, plus skriven och sparad text |
+| `remarkable_sida` | Hämtar en sida som bild i äkta färg, med PDF-sidan under, plus skriven och sparad text. Med `datum` kommer sidan ur tidsmaskinen |
 | `remarkable_nytt` | Visar skrivna sidor som saknar aktuell sparad text, sida för sida |
 | `remarkable_spara_text` | Sparar läst text lokalt på datorn |
 | `remarkable_animera` | Skriver en sida som animerad SVG, drag för drag |
 | `remarkable_ladda_upp` | Lägger en PDF eller EPUB ur utkorgen på plattan via USB-webben |
+| `remarkable_historik` | Listar dagsbilder i tidsmaskinen, också av dokument som raderats på plattan |
+| `remarkable_aterstall` | Lägger ett dokument som det såg ut en viss dag som PDF i utkorgen |
 
 ## Kommandon
 
@@ -27,6 +29,16 @@ Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och 
 | `remarkable-ritplatta` | Gör pennan till en Windows-penna med tryck och lutning. `--liggande` för liggande platta |
 | `remarkable-riddle` | Du skriver i boken `Riddle`, och Claude svarar med bläck på sidan. `kalibrera` mäter pennans axlar |
 | `remarkable-prov` | Kontrollerar plattfakta efter en OS-uppdatering och säger vilken funktion som går sönder. `--alla` läser alla sidor, `--runda` skriver bara nytt OS och fel, `--skriv` ritar ett märke i öppna `Riddle` |
+| `remarkable-tidsmaskin` | Sparar en dagsbild av de dokument som ändrats |
+
+## Tidsmaskinen
+
+`remarkable-tidsmaskin` hämtar ändrade anteckningsböcker och PDF:er till `<REMARKABLE_DATA>\tidsmaskin`, en bild per
+dokument och dag. PDF-filen sparas en gång i `<REMARKABLE_DATA>\pdf`. Spärrade mappar och EPUB ingår inte. Dokument över
+256 MiB hoppas över och namnges i svaret.
+
+Spärren gäller också gamla bilder: flyttar du ett dokument till en spärrad mapp går dess bilder inte längre att läsa.
+Plattan måste svara, eftersom spärren läser plattans metadata.
 
 ## Så skriver projektet till plattan
 
