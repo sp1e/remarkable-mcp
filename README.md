@@ -88,6 +88,20 @@ Appen visar `/usr/share/remarkable/suspended.png` när plattan somnar (mätt på
 - `uppdatera` skriver över samma fil, så en monterad tavla byts utan ny montering. Plattan visar bilden som gällde när
   den somnade.
 
+## HK-47-panelen
+
+`remarkable-panel` kör en läsproxy på datorn (`http://127.0.0.1:4750/panel.json`) och öppnar en omvänd ssh-tunnel, så
+att samma adress fungerar på plattan. Proxyn hämtar läget ur privata HK-47 (`REMARKABLE_HK47`, standard
+`http://127.0.0.1:4748`) och svarar med droidernas namn och senaste rapporttid, rubrikerna på väntande förslag (högst
+120 tecken), nästa runda, veckans förbrukning och nödläget. Rapporternas och chattens text följer aldrig med.
+
+- Proxyn svarar bara på `GET /panel.json`. Andra metoder ger 405 och andra sökvägar 404, så plattan kan aldrig skicka
+  order eller beslut till HK-47. Tunneln binder bara `127.0.0.1` på plattan.
+- `--utan-tunnel` kör bara proxyn, till exempel mot emulatorn.
+- Appen i `appload/hk47-panel` visar läget och hämtar det igen varje minut. Bygg `resources.rcc` med
+  `appload/hk47-panel/bygg.sh` (Qt6 `rcc` i Docker). Appen kräver Xovi med AppLoad (asivery/rm-appload, GPL-3.0) på
+  plattan, och Xovi installeras bara efter ditt ja.
+
 ## Så skriver projektet till plattan
 
 Servern och `Platta` kör bara läskommandon. Två vägar skriver, och ingen av dem rör `xochitl`-filerna direkt:

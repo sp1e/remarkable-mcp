@@ -5,3 +5,4 @@ __pycache__/
 *.rm
 *.png
 lokal-data/
+appload/*/ut/

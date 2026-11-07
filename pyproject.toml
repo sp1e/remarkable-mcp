@@ -21,6 +21,7 @@ remarkable-tidsmaskin = "remarkable_mcp.kommandon:tidsmaskin"
 remarkable-demon = "remarkable_mcp.demon:main"
 remarkable-skarm = "remarkable_mcp.skarm:main"
 remarkable-viloskarm = "remarkable_mcp.viloskarm:main"
+remarkable-panel = "remarkable_mcp.panel:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
