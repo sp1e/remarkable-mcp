@@ -1,7 +1,9 @@
 """Riddle. Fångar svar i fel bok, svar efter sidbyte, sudd som fråga, fel konto och en penna som fastnar."""
+import io
 import json
 
 import pytest
+from PIL import Image
 
 from remarkable_mcp.penna import Kalibrering, Pennlage
 from remarkable_mcp.rendering import BREDD, HOJD
@@ -13,6 +15,9 @@ from remarkable_mcp.riddle import (
     INGEN_PLATS,
     PAUS_S,
     Riddle,
+    SYSTEM,
+    SKISS_MISSLYCKAD,
+    SYSTEM_PDF,
     Svarsfel,
     Vakt,
     claude_argv,
@@ -201,6 +206,43 @@ class FalskPlatta:
     def oppet_dokument(self):
         return self.oppet
 
+    def orientering(self):
+        return "Portrait"
+
+
+class UppOchNed(FalskPlatta):
+    def orientering(self):
+        return "InvertedPortrait"
+
+
+def test_upp_och_ned_hamnar_svaret_under_fragan_som_du_ser_den():
+    """Mätt 7/11: plattan vrider bilden efter sensorn, men pennans koordinater följer panelen."""
+    riddle, skrivna = _riddle(UppOchNed())
+    assert riddle.svara([[(4000, 10000), (5000, 10000)]], ny_vakt(), lambda: False) == "skrivet"
+    assert skrivna and all(y < 10000 for d in skrivna for _, y in d)
+
+
+def test_upp_och_ned_far_claude_fragan_ratt_vand():
+    bilder: list = []
+    riddle = Riddle(UppOchNed(), "bok", Kalibrering(), lambda png, historik: bilder.append(png) or "Hej",
+                    lambda drag, avbryt: True, lambda drag: None)
+    riddle.svara([[(4000, 10000), (5000, 10000)]], ny_vakt(), lambda: False)
+    bild = Image.open(io.BytesIO(bilder[0])).convert("L")
+    rader = [y for y in range(HOJD) if bild.crop((0, y, BREDD, y + 1)).getextrema()[0] < 100]
+    assert rader and max(rader) < HOJD / 2
+
+
+def test_liggande_platta_far_inget_svar():
+    class Liggande(FalskPlatta):
+        def orientering(self):
+            return "Landscape"
+
+    fragor: list = []
+    riddle = Riddle(Liggande(), "bok", Kalibrering(), lambda png, historik: fragor.append(png) or "Hej",
+                    lambda drag, avbryt: True, lambda drag: None)
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "liggande"
+    assert fragor == []
+
 
 def _riddle(platta=None, svar="Hej Simon.", skriv=None, reserv=None):
     skrivna: list = []
@@ -252,10 +294,64 @@ def test_boken_kontrolleras_igen_fore_skrivningen():
     assert skrivna == []
 
 
-def test_inget_skrivs_om_simon_ror_skarmen_under_tiden():
-    riddle, skrivna = _riddle()
-    assert riddle.svara([[(4000, 3000), (5000, 3000)]], Vakt(), lambda: True) == "avbrutet"
-    assert skrivna == []
+def test_beroring_medan_claude_tanker_ger_svaret_som_pdf():
+    """Mätt 8/11: Simon öppnade menyn medan Claude tänkte och svaret kastades. Pennan skriver aldrig när någon rör
+    skärmen, så svaret kommer som PDF i stället."""
+    reserv: list = []
+    riddle, skrivna = _riddle(reserv=reserv.append)
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], Vakt(), lambda: True) == "reserv"
+    assert skrivna == [] and reserv
+
+
+def test_svar_via_ai_rutan_kommer_som_pdf():
+    """Menyn kan stå öppen efter trycket, och pennan får aldrig skriva i systemets meny."""
+    reserv: list = []
+    riddle, skrivna = _riddle(reserv=reserv.append)
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False, som_pdf=True) == "reserv"
+    assert skrivna == [] and reserv
+
+
+def test_menyns_beroring_parkerar_fragan_och_ai_trycket_skickar_den():
+    vakt = ny_vakt()
+    _skrivet_drag(vakt)
+    vakt.beroring(0.4 + BERORING_MARGINAL_S + 1.0)
+    assert vakt.redo(100.0) is None
+    vakt.knapp()
+    assert vakt.redo(100.1) == [[(100, 200), (300, 500)]]
+    assert vakt.via_knapp
+
+
+def test_svar_efter_pausen_ar_inte_via_knapp():
+    vakt = ny_vakt()
+    _skrivet_drag(vakt)
+    assert vakt.redo(100.0)
+    assert not vakt.via_knapp
+
+
+def test_nytt_streck_efter_beroringen_slapper_den_parkerade_fragan():
+    vakt = ny_vakt()
+    _skrivet_drag(vakt)
+    vakt.beroring(10.0)
+    vakt.penna(UPPE, 20.0)
+    vakt.penna(Pennlage(x=700, y=800, narvaro=True, nere=True, tryck=2000), 20.1)
+    vakt.penna(BORTA, 20.2)
+    vakt.knapp()
+    assert vakt.redo(20.3) == [[(700, 800)]]
+
+
+@pytest.mark.parametrize("rensa", ["sudd", "bok"])
+def test_sudd_och_lamnad_bok_rensar_aven_den_parkerade_fragan(rensa):
+    vakt = ny_vakt()
+    _skrivet_drag(vakt)
+    vakt.beroring(10.0)
+    if rensa == "sudd":
+        vakt.penna(SUDD, 11.0)
+        vakt.penna(BORTA, 11.1)
+    else:
+        vakt.bok(False)
+        vakt.bok(True)
+    vakt.knapp()
+    assert vakt.redo(100.0) is None
 
 
 def test_den_som_fortsatter_skriva_far_inget_svar_mitt_i_tanken():
@@ -393,3 +489,116 @@ def test_kalibrering_med_strecken_i_fel_ordning_sparar_inget(tmp_path):
     assert not fil.exists()
 
 
+
+
+def _skissriddle(svar, **andra):
+    return _riddle(svar=svar, **andra)
+
+
+def test_skissen_ritas_med_pennan_utanfor_verktygsfaltet():
+    riddle, skrivna = _skissriddle("Här är pilen.\nSKISS\npil 0 500 1000 500")
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "skrivet"
+    kalibrering = Kalibrering()
+    assert skrivna and all(abs(kalibrering.fran_enhet(*p)[0]) <= BREDD / 2 - 150 for d in skrivna for p in d)
+
+
+def test_skissen_syns_inte_som_text():
+    historik: list = []
+    riddle = Riddle(FalskPlatta(), "bok", Kalibrering(),
+                    lambda png, tidigare: historik.append(list(tidigare)) or "Pilen.\nSKISS\nlinje 200 300 400 300",
+                    lambda drag, avbryt: True, lambda drag: None)
+    riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False)
+    riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False)
+    assert historik[1] == ["Pilen."]
+
+
+def test_skiss_utan_text_ritas():
+    riddle, skrivna = _skissriddle("SKISS\nlinje 200 300 400 300")
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "skrivet"
+    assert skrivna
+
+
+def test_skiss_utan_text_kraver_ingen_plats_for_text():
+    riddle, skrivna = _skissriddle("SKISS\nlinje 200 300 400 300")
+    assert riddle.svara([[(4000, 12990), (5000, 12990)]], Vakt(), lambda: False) == "skrivet"
+    assert skrivna
+
+
+def test_trasig_skiss_stoppar_inte_svaret_och_sags_i_svaret():
+    fore = _skissriddle("Här är pilen.")
+    fore[0].svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False)
+    riddle, skrivna = _skissriddle("Här är pilen.\nSKISS\nrm -rf /")
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "skrivet"
+    assert len(skrivna) > len(fore[1])
+
+
+def test_enbart_trasig_skiss_ger_en_mening():
+    riddle, skrivna = _skissriddle("SKISS\nrm -rf /")
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "skrivet"
+    assert skrivna
+
+
+def test_reserven_far_skissen():
+    reserv: list = []
+    riddle, skrivna = _skissriddle("Text.\nSKISS\nlinje 200 300 400 300", reserv=reserv.append)
+    assert riddle.svara([[(4000, 12990), (5000, 12990)]], Vakt(), lambda: False) == "reserv"
+    utan: list = []
+    _skissriddle("Text.", reserv=utan.append)[0].svara([[(4000, 12990), (5000, 12990)]], Vakt(), lambda: False)
+    assert skrivna == [] and len(reserv[0]) > len(utan[0])
+
+
+def test_lang_text_kapar_inte_skissen():
+    riddle, skrivna = _skissriddle("a " * 400 + "\nSKISS\nlinje 200 300 400 300")
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "skrivet"
+    kalibrering = Kalibrering()
+    assert any(abs(kalibrering.fran_enhet(*d[0])[1] - 0.3 * HOJD) < 2 for d in skrivna)
+
+
+def test_svar_som_bara_ar_tecken_handstilen_saknar_kraschar_inte():
+    riddle, _ = _riddle(svar="🙂")
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False) == "skrivet"
+
+
+def test_system_beskriver_ritformatet():
+    assert "SKISS" in SYSTEM and "1000" in SYSTEM
+
+
+@pytest.mark.parametrize("system", [SYSTEM, SYSTEM_PDF], ids=["bok", "pdf"])
+def test_svaret_ar_alltid_pa_brittisk_engelska(system):
+    """Simon 8/11 (senare samma dag): Riddle svarar alltid på brittisk engelska, också på en fråga på svenska."""
+    assert "Svara alltid på brittisk engelska" in system
+    assert "också när handskriften är på svenska" in system
+    assert "samma språk som" not in system
+    assert "svara på svenska" not in system
+
+
+@pytest.mark.parametrize("system", [SYSTEM, SYSTEM_PDF], ids=["bok", "pdf"])
+def test_riddle_skriver_som_dagboken_i_boken(system):
+    """Simon 8/11: Riddle ska spegla Tom Riddles dagbok i Hemligheternas kammare så långt det går."""
+    assert "Tom Marvolo Riddle" in system
+    assert "1943" in system
+    assert "artig, lugn och vältalig" in system
+    assert "presentera dig som Tom Riddle" in system
+
+
+@pytest.mark.parametrize("system", [SYSTEM, SYSTEM_PDF], ids=["bok", "pdf"])
+def test_rollen_andrar_aldrig_sakinnehallet(system):
+    """Bokens Riddle manipulerar skribenten. Dagboken lånar bara tonen: fakta stämmer och den ber aldrig om hemligheter."""
+    assert "Rollen gäller tonen och aldrig sakinnehållet" in system
+    assert "aldrig efter lösenord" in system
+    assert "Claude i Riddles roll" in system
+
+
+def test_misslyckad_skiss_meddelas_pa_engelska():
+    """Meddelandet hamnar i svaret på sidan och ska ha samma språk som svaret."""
+    assert SKISS_MISSLYCKAD == "I could not draw the sketch."
+
+
+def test_rutnatet_finns_bara_i_bilden_till_claude():
+    bilder: list = []
+    reserv: list = []
+    riddle = Riddle(FalskPlatta(), "bok", None, lambda png, historik: bilder.append(png) or "Hej.", None, reserv.append)
+    riddle.svara([[(4000, 3000), (5000, 3000)]], Vakt(), lambda: False)
+    bild = Image.open(io.BytesIO(bilder[0]))
+    assert bild.getpixel((int(BREDD * 0.1), int(HOJD * 0.95))) < 255
+    assert rita_drag(reserv[0]).getpixel((int(BREDD * 0.1), int(HOJD * 0.95))) == 255

@@ -91,6 +91,25 @@ def saknade_sparrar(metadata: dict[str, dict], sparrade_mappar: set[str]) -> set
     return {namn for namn in sparrade_mappar if _nyckel(namn) not in mappar}
 
 
+def dokument_i_sparrad_mapp(metadata: dict[str, dict], sparrade_mappar: set[str]) -> set[str]:
+    """Dokument med en spärrad mapp i sin mappväg. Plattprovet jämför dem med det som faktiskt syns."""
+    sparrade = {_nyckel(namn) for namn in sparrade_mappar}
+    ut: set[str] = set()
+    for dokument_id, post in metadata.items():
+        if not isinstance(post, dict) or post.get("type") != "DocumentType":
+            continue
+        besokta: set[str] = set()
+        aktuell = post.get("parent")
+        while isinstance(aktuell, str) and isinstance(metadata.get(aktuell), dict) and aktuell not in besokta:
+            besokta.add(aktuell)
+            namn = metadata[aktuell].get("visibleName")
+            if isinstance(namn, str) and _nyckel(namn) in sparrade:
+                ut.add(dokument_id)
+                break
+            aktuell = metadata[aktuell].get("parent")
+    return ut
+
+
 def _varde(sida: dict, falt: str) -> object:
     post = sida.get(falt)
     return post.get("value") if isinstance(post, dict) else None

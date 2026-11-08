@@ -3,7 +3,7 @@ from math import dist
 
 import pytest
 
-from remarkable_mcp.handstil import MAX_STEG, RADHOJD, drag_for_text, rensa_text
+from remarkable_mcp.handstil import MAX_STEG, RADHOJD, drag_for_text, rensa_text, textens_hojd
 
 
 def _punkter(drag):
@@ -54,3 +54,28 @@ def test_ett_ord_bredare_an_sidan_ryms_anda():
 
 def test_tecken_utan_glyf_byts_eller_tas_bort():
     assert rensa_text("a—b “c” … \U0001f600") == 'a-b "c" ...'
+
+
+def test_handstilen_lutar_framat_som_dagbokens_skrivstil():
+    """Simon 8/11: handstilen ska likna dagbokens kopparstick. Toppen på ett l ligger långt till höger om foten."""
+    punkter = _punkter(drag_for_text("l", 0.0, 0.0, 800.0, 1))
+    topp, fot = min(punkter, key=lambda p: p[1]), max(punkter, key=lambda p: p[1])
+    assert (topp[0] - fot[0]) / (fot[1] - topp[1]) >= 0.35
+
+
+def test_nedstrecken_ar_dubbla_som_med_bred_penna():
+    assert len(drag_for_text("l", 0.0, 0.0, 800.0, 1)) >= 2
+
+
+@pytest.mark.parametrize("text", ["jag gick", "Tom Riddle", "fyrar syns"])
+def test_lutningen_haller_sig_inom_spalten(text):
+    xs = [x for x, _ in _punkter(drag_for_text(text * 6, 100.0, 0.0, 300.0, max_rader=20))]
+    assert min(xs) >= 100.0 and max(xs) <= 400.0
+
+
+@pytest.mark.parametrize("bredd", [200, 600, 1200])
+def test_textens_hojd_rymmer_alla_drag(bredd):
+    text = "Berat ligger tre timmar söder om Tirana, och gjutna fyrar syns från floden."
+    hojd = textens_hojd(text, bredd)
+    drag = drag_for_text(text, 0, 0, bredd, 100)
+    assert max(y for d in drag for _, y in d) <= hojd < max(y for d in drag for _, y in d) + RADHOJD

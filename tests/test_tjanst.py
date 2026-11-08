@@ -32,6 +32,9 @@ def content(*sidor, filtyp="notebook"):
 
 
 class FalskPlatta:
+    def pennlogg(self, dokument_id):
+        return self.pennloggar.get(dokument_id, [])
+
     def __init__(self):
         self.meta = {
             FRI: meta("Idéer", andrad="200"),
@@ -47,6 +50,7 @@ class FalskPlatta:
                       (JOBB, S1): rm_fil(Lager([linje(0, 100, 100, 100)]))}
         self.stamplar: dict[tuple[str, str], str] = {}
         self.pdfer: dict[str, bytes] = {}
+        self.pennloggar: dict[str, list[dict]] = {}
         self.begarda_pdf: list[str] = []
         self.begarda_content: list[str] = []
         self.begarda_sidor: list[tuple[str, str]] = []
@@ -305,3 +309,13 @@ def test_animering_av_sparrat_dokument_nekas(tjanst, platta):
 def test_tom_sida_animeras_inte(tjanst):
     with pytest.raises(Nekad):
         tjanst.animera(FRI, 2, 5)
+
+
+def test_sidfiler_for_provet_ar_nyast_forst(tjanst, platta):
+    platta.stamplar = {(FRI, S1): "5-100", (ANDRA, S1): "5-900"}
+    assert tjanst.skrivna_sidfiler(1) == [platta.sidor[(ANDRA, S1)]]
+
+
+def test_sidfiler_for_provet_hamtar_aldrig_sparrat(tjanst, platta):
+    tjanst.skrivna_sidfiler(10)
+    assert not any(dok == JOBB for dok, _ in platta.begarda_sidor)

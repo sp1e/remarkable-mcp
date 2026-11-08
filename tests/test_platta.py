@@ -1,12 +1,13 @@
 """SSH-lagret. Fångar skrivande kommandon, injektion via id och trasiga tar-svar."""
 import io
 import json
+import socket
 import subprocess
 import tarfile
 
 import pytest
 
-from remarkable_mcp.platta import OgiltigtId, Platta, PlattanSvararInte, ssh_argv
+from remarkable_mcp.platta import OgiltigtId, Platta, PlattanSvararInte, ssh_argv, svarar, valj_vard
 
 DOK = "3d4e2bd7-4998-4556-8876-b95c0d4abb2c"
 SIDA = "9b1ad61b-9f81-4788-a918-a03b8b4bcd5c"
@@ -188,3 +189,89 @@ def test_ssh_fel_blir_begripligt_fel_utan_detaljer(monkeypatch, fel):
     with pytest.raises(PlattanSvararInte) as e:
         Platta.over_ssh("10.11.99.1", "C:/nyckel").metadata()
     assert "hemlig detalj" not in str(e.value)
+
+
+def test_wifi_adressen_provas_mot_plattans_nyckel_fran_usb():
+    argv = ssh_argv("192.168.1.50", "nyckel", "true")
+    assert "HostKeyAlias=10.11.99.1" in argv and argv[-2] == "root@192.168.1.50"
+
+
+def test_usb_gar_fore_wifi():
+    assert valj_vard(["usb", "wlan"], lambda _: True) == "usb"
+
+
+def test_wifi_tar_over_nar_usb_ar_tyst():
+    assert valj_vard(["usb", "wlan"], lambda v: v == "wlan") == "wlan"
+
+
+def test_tyst_platta_ger_forsta_adressen():
+    assert valj_vard(["usb", "wlan"], lambda _: False) == "usb"
+
+
+def test_ensam_adress_provas_inte():
+    def kontakt(_):
+        raise AssertionError("En ensam adress ska inte provas.")
+    assert valj_vard(["usb"], kontakt) == "usb"
+
+
+def test_adressen_valjs_vid_varje_anrop(monkeypatch):
+    kontakter = iter([True, False, True])
+    anrop = []
+
+    def kor(argv, **_):
+        anrop.append(argv[-2])
+        return subprocess.CompletedProcess(argv, 0, stdout=b"")
+    monkeypatch.setattr(subprocess, "run", kor)
+    platta = Platta.over_ssh(["usb", "wlan"], "nyckel", kontakt=lambda _: next(kontakter))
+    platta.os_version()
+    platta.os_version()
+    assert anrop == ["root@usb", "root@wlan"]
+
+
+def test_ssh_binaren_gar_att_valja(monkeypatch):
+    monkeypatch.setenv("REMARKABLE_SSH", r"C:\Git-snabb\usr\bin\ssh.exe")
+    assert ssh_argv("10.11.99.1", "nyckel", "ls")[0] == r"C:\Git-snabb\usr\bin\ssh.exe"
+
+
+def test_utan_val_anvands_ssh_pa_path(monkeypatch):
+    monkeypatch.delenv("REMARKABLE_SSH", raising=False)
+    assert ssh_argv("10.11.99.1", "nyckel", "ls")[0] == "ssh"
+
+
+def test_emulatorns_port_far_egen_vardnyckel(monkeypatch):
+    """Emulatorn på en annan port är en annan enhet. Plattans nyckel från USB gäller inte där."""
+    monkeypatch.setenv("REMARKABLE_SSH_PORT", "2222")
+    argv = ssh_argv("127.0.0.1", "nyckel", "true")
+    assert argv[argv.index("-p") + 1] == "2222"
+    assert "HostKeyAlias=127.0.0.1:2222" in argv and "HostKeyAlias=10.11.99.1" not in argv
+
+
+def test_utan_port_anvands_22_och_plattans_nyckel(monkeypatch):
+    monkeypatch.delenv("REMARKABLE_SSH_PORT", raising=False)
+    argv = ssh_argv("10.11.99.1", "nyckel", "true")
+    assert "-p" not in argv and "HostKeyAlias=10.11.99.1" in argv
+
+
+def test_kontakten_provas_pa_vald_port(monkeypatch):
+    monkeypatch.setenv("REMARKABLE_SSH_PORT", "2222")
+    provade = []
+
+    class Uppkoppling:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def koppla(adress, timeout):
+        provade.append(adress)
+        return Uppkoppling()
+    monkeypatch.setattr(socket, "create_connection", koppla)
+    assert svarar("127.0.0.1")
+    assert provade == [("127.0.0.1", 2222)]
+
+
+def test_ogiltig_port_nekas(monkeypatch):
+    monkeypatch.setenv("REMARKABLE_SSH_PORT", "22; rm")
+    with pytest.raises(ValueError):
+        ssh_argv("127.0.0.1", "nyckel", "true")

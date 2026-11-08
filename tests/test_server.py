@@ -9,7 +9,7 @@ from mcp.types import ImageContent, TextContent
 
 from test_tjanst import ANDRA, FRI, JOBB, FalskPlatta
 from remarkable_mcp.lager import Textlager
-from remarkable_mcp.server import bygg_server, datamapp, las_sparrade
+from remarkable_mcp.server import bygg_server, datamapp, las_sparrade, usb_vard, vardar
 from remarkable_mcp.tjanst import Anteckningar
 from remarkable_mcp.uppladdning import Avvisad
 
@@ -28,8 +28,10 @@ def test_verktygslistan(server):
     verktyg = {t.name: t for t in asyncio.run(server.list_tools())}
     assert set(verktyg) == {"remarkable_lista", "remarkable_sok", "remarkable_sida",
                             "remarkable_nytt", "remarkable_spara_text", "remarkable_animera",
-                            "remarkable_ladda_upp"}
-    for namn in ("remarkable_lista", "remarkable_sok", "remarkable_sida", "remarkable_nytt"):
+                            "remarkable_ladda_upp", "remarkable_historik", "remarkable_aterstall",
+                            "remarkable_skarm"}
+    for namn in ("remarkable_lista", "remarkable_sok", "remarkable_sida", "remarkable_nytt", "remarkable_historik",
+                 "remarkable_skarm"):
         assert verktyg[namn].annotations.readOnlyHint is True
 
 
@@ -126,3 +128,15 @@ def test_avvisad_fil_ger_begripligt_fel(tmp_path):
     server = bygg_server(Anteckningar(FalskPlatta(), Textlager(tmp_path / "t.json"), {"Jobb"}, tmp_path), neka)
     with pytest.raises(ToolError, match="Bara .pdf"):
         anropa(server, "remarkable_ladda_upp", sokvag="x.exe")
+
+
+def test_utan_wifi_finns_bara_usb():
+    assert vardar({}) == ["10.11.99.1"]
+
+
+def test_wifi_kommer_efter_usb():
+    assert vardar({"REMARKABLE_WLAN_VARD": " 192.168.1.50 "}) == ["10.11.99.1", "192.168.1.50"]
+
+
+def test_usb_webben_ligger_kvar_pa_usb_adressen():
+    assert usb_vard({"REMARKABLE_WLAN_VARD": "192.168.1.50"}) == "10.11.99.1"
