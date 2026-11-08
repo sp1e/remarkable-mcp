@@ -1,12 +1,30 @@
 [project]
 name = "remarkable-mcp"
 version = "0.1.0"
-description = "Lokal, skrivskyddad MCP-server som låter Claude läsa handskrivna anteckningar från en reMarkable över USB"
+description = "Lokal MCP-server och verktyg som låter Claude läsa handskrivna anteckningar från en reMarkable över USB"
 requires-python = ">=3.12"
-dependencies = ["mcp>=1.9,<2", "rmscene>=0.8,<0.9", "pillow>=11"]
+dependencies = [
+    "mcp>=1.9,<2",
+    "rmscene>=0.8,<0.9",
+    "pillow>=11",
+    "pypdfium2>=5.15.0",
+    "hershey-fonts>=2.1.0",
+]
 
 [project.scripts]
 remarkable-mcp = "remarkable_mcp.server:main"
+remarkable-blad = "remarkable_mcp.kommandon:main"
+remarkable-ritplatta = "remarkable_mcp.ritplatta:main"
+remarkable-riddle = "remarkable_mcp.riddle:main"
+remarkable-prov = "remarkable_mcp.prov:main"
+remarkable-tidsmaskin = "remarkable_mcp.kommandon:tidsmaskin"
+remarkable-demon = "remarkable_mcp.demon:main"
+remarkable-skarm = "remarkable_mcp.skarm:main"
+remarkable-viloskarm = "remarkable_mcp.viloskarm:main"
+remarkable-panel = "remarkable_mcp.panel:main"
+remarkable-emulator = "remarkable_mcp.emulator:main"
+remarkable-redo = "remarkable_mcp.redo:main"
+remarkable-xovi-autostart = "remarkable_mcp.autostart:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

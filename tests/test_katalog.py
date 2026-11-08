@@ -1,5 +1,5 @@
 """Spärr och sidordning. Fångar att jobbanteckningar läcker eller att sidor hamnar fel."""
-from remarkable_mcp.katalog import bygg_katalog, sidor_i_ordning
+from remarkable_mcp.katalog import bygg_katalog, pdf_sida, sidor_i_ordning
 
 ROT = ""
 
@@ -90,3 +90,20 @@ def test_aldre_format_med_platt_sidlista():
 
 def test_content_utan_sidor_ger_tom_lista():
     assert sidor_i_ordning({}) == []
+
+
+def test_pdf_sida_foljer_redir():
+    content = {"cPages": {"pages": [{"id": "a", "redir": {"value": 3}}, {"id": "b", "redir": {"value": -1}},
+                                    {"id": "c"}]}}
+    assert pdf_sida(content, "a") == 3
+    assert pdf_sida(content, "b") is None
+    assert pdf_sida(content, "c") is None
+    assert pdf_sida(content, "okand") is None
+
+
+def test_pdf_sida_med_gammalt_format_ger_platsen_i_listan():
+    assert pdf_sida({"pages": ["a", "b"]}, "b") == 1
+
+
+def test_pdf_sida_med_trasig_post():
+    assert pdf_sida({"cPages": "x"}, "a") is None

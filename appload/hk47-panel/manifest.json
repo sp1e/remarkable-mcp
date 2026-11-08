@@ -1,0 +1,8 @@
+{
+    "name": "HK-47",
+    "loadsBackend": false,
+    "entry": "/ui/panel.qml",
+    "id": "hk47-panel",
+    "supportsScaling": true,
+    "canHaveMultipleFrontends": false
+}

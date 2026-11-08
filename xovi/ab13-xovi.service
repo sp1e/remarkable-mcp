@@ -1,0 +1,16 @@
+# AB13: startar Xovi efter en omstart. Ligger i rotfilsystemets /etc/systemd/system och försvinner vid en
+# OS-uppdatering, som byter rotpartition. Installeras och tas bort med remarkable-xovi-autostart.
+[Unit]
+Description=AB13: starta Xovi efter uppstart (provad version, spärrfil, kraschvakt)
+After=xochitl.service
+RequiresMountsFor=/home/root/xovi
+ConditionPathExists=/home/root/xovi/start
+ConditionPathExists=/home/root/xovi/ab13-autostart.sh
+ConditionPathExists=!/home/root/xovi/ingen-autostart
+
+[Service]
+Type=simple
+ExecStart=/bin/sh /home/root/xovi/ab13-autostart.sh
+
+[Install]
+WantedBy=multi-user.target

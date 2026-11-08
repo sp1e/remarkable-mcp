@@ -12,7 +12,7 @@ from test_platta import DOK, SIDA, Fake, tar_av
 from test_tjanst import FRI, FalskPlatta, meta
 from remarkable_mcp.katalog import bygg_katalog, saknade_sparrar, sidor_i_ordning
 from remarkable_mcp.lager import Textlager
-from remarkable_mcp.platta import MAX_FILSTORLEK, MAX_SIDFIL, Platta, PlattanSvararInte, ssh_argv
+from remarkable_mcp.platta import MAX_FILSTORLEK, MAX_PDF, MAX_SIDFIL, OgiltigtId, Platta, PlattanSvararInte, ssh_argv
 from remarkable_mcp.rendering import rendera
 from remarkable_mcp.tjanst import Anteckningar, Nekad
 
@@ -77,7 +77,7 @@ def test_allt_nekas_nar_sparrad_mapp_inte_hittas_pa_plattan(tmp_path, anrop):
     platta = FalskPlatta()
     platta.meta["6842d250-e2cb-4533-ace3-71a5e7bb60e4"] = meta("Jobb 2026", "CollectionType")
     with pytest.raises(Nekad, match="spärrad mapp"):
-        anrop(Anteckningar(platta, Textlager(tmp_path / "t.json"), {"Jobb"}))
+        anrop(Anteckningar(platta, Textlager(tmp_path / "t.json"), {"Jobb"}, tmp_path))
 
 
 def test_metadata_ber_tar_om_filer_med_prefix_sa_namn_inte_blir_flaggor():
@@ -93,15 +93,15 @@ def test_tar_med_prefix_tolkas():
 
 def test_skrivna_sidor_ror_bara_tillatna_dokument():
     annat = "197bf446-464d-430e-91e0-48d680ace4b1"
-    fake = Fake(f"./{DOK}/{SIDA}.rm\n".encode())
-    assert Platta(fake).skrivna_sidor([DOK]) == {(DOK, SIDA)}
+    fake = Fake(f"./{DOK}/{SIDA}.rm 1 2\n".encode())
+    assert Platta(fake).skrivna_sidor([DOK]) == {(DOK, SIDA): "1-2"}
     assert DOK in fake.kommandon[0] and annat not in fake.kommandon[0]
     assert "find . " not in fake.kommandon[0]
 
 
 def test_skrivna_sidor_utan_dokument_ror_inte_plattan():
     fake = Fake()
-    assert Platta(fake).skrivna_sidor([]) == set()
+    assert Platta(fake).skrivna_sidor([]) == {}
     assert fake.kommandon == []
 
 
@@ -166,3 +166,21 @@ def test_saknad_content_fil_ger_inte_tar_fel():
 def test_for_stor_sidfil_nekas():
     with pytest.raises(PlattanSvararInte, match="för stor"):
         Platta(Fake(b"x" * (MAX_SIDFIL + 1))).sida(DOK, SIDA)
+
+
+def test_pdf_hamtas_med_tak():
+    fake = Fake(b"%PDF")
+    assert Platta(fake).pdf(DOK) == b"%PDF"
+    assert f"{DOK}.pdf" in fake.kommandon[0] and "dd if=" in fake.kommandon[0]
+
+
+def test_for_stor_pdf_nekas():
+    with pytest.raises(PlattanSvararInte, match="för stor"):
+        Platta(Fake(b"x" * (MAX_PDF + 1))).pdf(DOK)
+
+
+def test_pdf_id_valideras():
+    fake = Fake()
+    with pytest.raises(OgiltigtId):
+        Platta(fake).pdf("x; reboot")
+    assert fake.kommandon == []

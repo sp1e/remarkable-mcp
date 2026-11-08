@@ -91,9 +91,40 @@ def saknade_sparrar(metadata: dict[str, dict], sparrade_mappar: set[str]) -> set
     return {namn for namn in sparrade_mappar if _nyckel(namn) not in mappar}
 
 
+def dokument_i_sparrad_mapp(metadata: dict[str, dict], sparrade_mappar: set[str]) -> set[str]:
+    """Dokument med en spärrad mapp i sin mappväg. Plattprovet jämför dem med det som faktiskt syns."""
+    sparrade = {_nyckel(namn) for namn in sparrade_mappar}
+    ut: set[str] = set()
+    for dokument_id, post in metadata.items():
+        if not isinstance(post, dict) or post.get("type") != "DocumentType":
+            continue
+        besokta: set[str] = set()
+        aktuell = post.get("parent")
+        while isinstance(aktuell, str) and isinstance(metadata.get(aktuell), dict) and aktuell not in besokta:
+            besokta.add(aktuell)
+            namn = metadata[aktuell].get("visibleName")
+            if isinstance(namn, str) and _nyckel(namn) in sparrade:
+                ut.add(dokument_id)
+                break
+            aktuell = metadata[aktuell].get("parent")
+    return ut
+
+
 def _varde(sida: dict, falt: str) -> object:
     post = sida.get(falt)
     return post.get("value") if isinstance(post, dict) else None
+
+
+def pdf_sida(content: dict, sida_id: str) -> int | None:
+    """Sidans plats i PDF-filen. None för anteckningssidor som lagts in på plattan."""
+    c_pages = content.get("cPages")
+    c_sidor = c_pages.get("pages") if isinstance(c_pages, dict) else None
+    if isinstance(c_sidor, list):
+        post = next((s for s in c_sidor if isinstance(s, dict) and s.get("id") == sida_id), None)
+        index = _varde(post, "redir") if post else None
+        return index if isinstance(index, int) and index >= 0 else None
+    gamla = content.get("pages")
+    return gamla.index(sida_id) if isinstance(gamla, list) and sida_id in gamla else None
 
 
 def sidor_i_ordning(content: dict) -> list[str]:

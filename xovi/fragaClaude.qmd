@@ -1,0 +1,55 @@
+; Knappen "Fråga Claude" (idé 10): en ruta i snabbinställningarna (ToggleGrid.qml och ToggleColumn.qml). Kräver Xovi
+; med tilläggen qt-resource-rebuilder och qt-command-executor (asivery/rm-xovi-extensions, GPL-3.0). Provad på 3.29.1.0
+; den 7 november 2026: trycket skapade /run/ab13-fraga.
+;
+; Trycket skapar /run/ab13-fraga. AB13-demonen ser filen inom två sekunder, tar bort den och skickar det som står
+; på sidan till Riddle. Svaret kommer alltid som ny PDF, eftersom menyn står kvar efter trycket och pennan aldrig får
+; skriva i den (Simon 8/11). Rutan heter därför PDF. Knappen kör inget annat.
+;
+; Platsen i appen och de hashade namnen kommer från toolbar-mod/runButton.qmd i MaximeRivest/remarkable-experiments
+; (MIT). Samma plats används för 3.29 i rmitchellscott/xovi-qmd-extensions (quickSettingsScreenshot.qmd).
+
+SLOT fragaClaude
+    INSERT {
+        ~&10845406345867313529&~ {
+            ~&5972374&~: fragaClaude
+            ~&7713561545874130&~: ~&214625660372&~
+            ~&233726547792244&~: ~&6504329801&~
+
+            CommandExecutor {
+                ~&5972374&~: fragaKor
+            }
+
+            Rectangle {
+                width: 80; height: 80
+                color: "black"
+                radius: 8
+                Text { anchors.centerIn: parent; text: "PDF"; color: "white"; font.pixelSize: 24 }
+            }
+
+            ~&254542236275632405&~: {
+                fragaKor.executeCommand("/bin/touch", ["/run/ab13-fraga"]);
+            }
+        }
+    }
+END SLOT
+
+AFFECT [[11542018640809782132]]
+    IMPORT [[233700934949963.7082069304737]] [[180923.180921]]
+    IMPORT [[6504469795.6504031891.7713561876955258]] [[180922.180921]]
+    IMPORT net.asivery.CommandExecutor [[180922.180921]]
+    TRAVERSE ?#[[6504254477]]
+        LOCATE AFTER [[7712155293725601]]
+        INSERT SLOT fragaClaude
+    END TRAVERSE
+END AFFECT
+
+AFFECT [[10936356414964521612]]
+    IMPORT [[233700934949963.7082069304737]] [[180923.180921]]
+    IMPORT [[6504469795.6504031891.7713561876955258]] [[180922.180921]]
+    IMPORT net.asivery.CommandExecutor [[180922.180921]]
+    TRAVERSE ?#[[6504254477]]
+        LOCATE AFTER [[7712155293725601]]
+        INSERT SLOT fragaClaude
+    END TRAVERSE
+END AFFECT

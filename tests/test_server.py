@@ -1,6 +1,7 @@
 """MCP-ytan. Fångar att ett verktyg kan skriva på plattan eller läcker interna fel."""
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 from mcp.server.fastmcp.exceptions import ToolError
@@ -8,13 +9,14 @@ from mcp.types import ImageContent, TextContent
 
 from test_tjanst import ANDRA, FRI, JOBB, FalskPlatta
 from remarkable_mcp.lager import Textlager
-from remarkable_mcp.server import bygg_server, las_sparrade
+from remarkable_mcp.server import bygg_server, datamapp, las_sparrade, usb_vard, vardar
 from remarkable_mcp.tjanst import Anteckningar
+from remarkable_mcp.uppladdning import Avvisad
 
 
 @pytest.fixture
 def server(tmp_path):
-    return bygg_server(Anteckningar(FalskPlatta(), Textlager(tmp_path / "t.json"), {"Jobb"}))
+    return bygg_server(Anteckningar(FalskPlatta(), Textlager(tmp_path / "t.json"), {"Jobb"}, tmp_path))
 
 
 def anropa(server, namn, **argument):
@@ -25,8 +27,11 @@ def anropa(server, namn, **argument):
 def test_verktygslistan(server):
     verktyg = {t.name: t for t in asyncio.run(server.list_tools())}
     assert set(verktyg) == {"remarkable_lista", "remarkable_sok", "remarkable_sida",
-                            "remarkable_nytt", "remarkable_spara_text"}
-    for namn in ("remarkable_lista", "remarkable_sok", "remarkable_sida", "remarkable_nytt"):
+                            "remarkable_nytt", "remarkable_spara_text", "remarkable_animera",
+                            "remarkable_ladda_upp", "remarkable_historik", "remarkable_aterstall",
+                            "remarkable_skarm"}
+    for namn in ("remarkable_lista", "remarkable_sok", "remarkable_sida", "remarkable_nytt", "remarkable_historik",
+                 "remarkable_skarm"):
         assert verktyg[namn].annotations.readOnlyHint is True
 
 
@@ -52,7 +57,7 @@ def test_oforutsett_fel_visar_ingen_intern_detalj(tmp_path):
     class Trasig(FalskPlatta):
         def metadata(self):
             raise RuntimeError("C:/hemlig/sökväg")
-    server = bygg_server(Anteckningar(Trasig(), Textlager(tmp_path / "t.json"), set()))
+    server = bygg_server(Anteckningar(Trasig(), Textlager(tmp_path / "t.json"), set(), tmp_path))
     with pytest.raises(ToolError) as fel:
         anropa(server, "remarkable_lista")
     assert "hemlig" not in str(fel.value)
@@ -86,3 +91,52 @@ def test_spara_text_markeras_som_overskrivande(server):
 
 def test_spärrval_delas_på_komma():
     assert las_sparrade({"REMARKABLE_SPARRADE_MAPPAR": "Jobb, Klubben ,"}) == {"Jobb", "Klubben"}
+
+
+def test_animera_ger_sokvag(server):
+    delar = anropa(server, "remarkable_animera", dokument_id=FRI, sida=1)
+    assert delar[0].text.endswith(".svg")
+
+
+def test_ladda_upp_skickar_filen_vidare(tmp_path):
+    uppladdade = []
+    server = bygg_server(Anteckningar(FalskPlatta(), Textlager(tmp_path / "t.json"), {"Jobb"}, tmp_path),
+                         uppladdade.append)
+    fil = tmp_path / "utkorg" / "guide.pdf"
+    delar = anropa(server, "remarkable_ladda_upp", sokvag=str(fil))
+    assert uppladdade == [fil.resolve()] and delar[0].text == "Uppladdad."
+
+
+def test_ladda_upp_vagrar_fil_utanfor_utkorgen(tmp_path):
+    uppladdade = []
+    server = bygg_server(Anteckningar(FalskPlatta(), Textlager(tmp_path / "t.json"), {"Jobb"}, tmp_path),
+                         uppladdade.append)
+    with pytest.raises(ToolError, match="utkorgen"):
+        anropa(server, "remarkable_ladda_upp", sokvag=str(tmp_path / "budget.pdf"))
+    assert uppladdade == []
+
+
+def test_datamappen_ligger_utanfor_appdata(monkeypatch, tmp_path):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    assert datamapp({}) == tmp_path / ".remarkable-mcp"
+    assert datamapp({"REMARKABLE_DATA": "D:/x"}) == Path("D:/x")
+
+
+def test_avvisad_fil_ger_begripligt_fel(tmp_path):
+    def neka(_):
+        raise Avvisad("Bara .pdf och .epub går att ladda upp.")
+    server = bygg_server(Anteckningar(FalskPlatta(), Textlager(tmp_path / "t.json"), {"Jobb"}, tmp_path), neka)
+    with pytest.raises(ToolError, match="Bara .pdf"):
+        anropa(server, "remarkable_ladda_upp", sokvag="x.exe")
+
+
+def test_utan_wifi_finns_bara_usb():
+    assert vardar({}) == ["10.11.99.1"]
+
+
+def test_wifi_kommer_efter_usb():
+    assert vardar({"REMARKABLE_WLAN_VARD": " 192.168.1.50 "}) == ["10.11.99.1", "192.168.1.50"]
+
+
+def test_usb_webben_ligger_kvar_pa_usb_adressen():
+    assert usb_vard({"REMARKABLE_WLAN_VARD": "192.168.1.50"}) == "10.11.99.1"

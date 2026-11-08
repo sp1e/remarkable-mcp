@@ -1,0 +1,4 @@
+# Filerna i xovi/ körs eller läses på plattan, där \r blir en del av kommandot.
+xovi/*.sh text eol=lf
+xovi/*.service text eol=lf
+xovi/*.qmd text eol=lf
