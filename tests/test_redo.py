@@ -1,4 +1,5 @@
 """remarkable-redo: steg 1–3 i plattprovet. Varje steg ska säga OK eller vad som saknas och vilket kommando som rättar det."""
+import hashlib
 import re
 from pathlib import Path
 
@@ -17,9 +18,10 @@ from remarkable_mcp.redo import (
     ssh_rad,
 )
 
-KLAR = """preload=/home/root/xovi/xovi.so
+QMD = Path(__file__).resolve().parents[1] / "xovi" / "fragaClaude.qmd"
+KLAR = f"""preload=/home/root/xovi/xovi.so
 start=ja
-knapp=ja
+knapp={hashlib.md5(QMD.read_bytes()).hexdigest()}
 demon=ab13 2
 process=/home/root/ab13/ab13 lyssna --vaken
 """
@@ -65,6 +67,25 @@ def test_knappens_fil_saknas():
     assert "fragaClaude.qmd" in steg.rattelse
 
 
+def test_gammal_knappfil_flaggas_med_kopieringskommandot():
+    """Mätt 8/11: plattans fragaClaude.qmd var en annan version än repots, och redo gav ändå OK."""
+    steg = kontrollera_xovi(las_fakta("preload=/home/root/xovi/xovi.so\nstart=ja\nknapp=860be2df\n"), ssh)
+    assert not steg.ok
+    assert "annan version" in steg.besked
+    assert "scp" in steg.rattelse and "/home/root/xovi/start" in steg.rattelse
+
+
+def test_rutan_i_menyn_heter_pdf():
+    """Simon 8/11: rutan ger alltid PDF, och det ska stå på den. Bläck får du med pennan."""
+    assert 'text: "PDF"' in QMD.read_text(encoding="utf-8")
+
+
+def test_klar_rapport_sager_hur_man_far_black_och_pdf():
+    text, _ = rapport(kontrollera(las_fakta(KLAR), ssh))
+    sista = text.splitlines()[-1]
+    assert "PDF" in sista and "bläck" in sista
+
+
 def test_demonen_saknas():
     steg = kontrollera_demon(las_fakta(""))
     assert not steg.ok
@@ -100,7 +121,7 @@ def test_pennloggen_ar_inte_riddle():
 
 
 def test_rapporten_skriver_ok_och_rattelse():
-    steg = kontrollera(las_fakta("start=ja\nknapp=ja\npreload=/home/root/xovi/xovi.so\n"), ssh)
+    steg = kontrollera(las_fakta(KLAR.split("demon=")[0]), ssh)
     text, kod = rapport(steg)
     assert kod == 1
     assert "Steg 1, Xovi: OK" in text

@@ -58,14 +58,19 @@ på plattan, och kräver Go på datorn. Ingen tjänst installeras och rot-partit
   först när nästa avläsning visar samma bok, och loggen rymmer högst 8 MiB per dokument. Med loggen och kalibreringen
   får `remarkable_animera` din takt, om minst 80 % av dragen går att para ihop.
 - `remarkable-demon stoppa` stoppar pennloggen och alla demonprocesser.
-- Knappen "Fråga Claude" (`xovi/fragaClaude.qmd`) är en svart ruta med texten AI i snabbinställningarna, som du
-  öppnar genom att dra nedåt från överkanten. Trycket skapar `/run/ab13-fraga`. Demonen tar bort filen inom två
-  sekunder och Riddle skickar det som står på sidan, också när fingret som öppnade menyn har rensat sidan i Riddles
-  minne. Svaret kommer som PDF i plattans rotmapp ("Riddle svar" med datum och klockslag), eftersom menyn kan stå
-  öppen och pennan aldrig får skriva i den. Knappen kräver Xovi (se nedan). Utan Xovi går samma signal att ge med
-  `touch /run/ab13-fraga` över SSH.
-- Rör du skärmen medan Claude tänker kommer svaret också som PDF. Svar med bläck kräver att du lägger ned pennan och
-  låter skärmen vara tills svaret är skrivet.
+- Du väljer själv hur svaret kommer:
+
+  | Du vill ha | Gör så här |
+  |---|---|
+  | Svar med bläck under frågan | Lägg ned pennan och rör inte skärmen i 6 sekunder, eller sudda i sidans nedre högra hörn för svar direkt |
+  | Svar som ny PDF | Dra nedåt från överkanten och tryck på den svarta rutan PDF i snabbinställningarna |
+
+- Rutan PDF (`xovi/fragaClaude.qmd`) skapar `/run/ab13-fraga`. Demonen tar bort filen inom två sekunder och Riddle
+  skickar det som står på sidan, också när fingret som öppnade menyn har rensat sidan i Riddles minne. Svaret kommer
+  som PDF i plattans rotmapp ("Riddle svar" med datum och klockslag). Menyn står kvar efter trycket, och pennan får
+  aldrig skriva i den. Rutan kräver Xovi (se nedan). Utan Xovi går samma signal att ge med `touch /run/ab13-fraga` över
+  SSH.
+- Rör du skärmen medan Claude tänker kommer svaret som PDF, eftersom pennan aldrig skriver medan någon rör skärmen.
 - Riddle svarar på frågans språk, svenska eller engelska, med svenska när språket inte går att avgöra. Handstilen är
   Hershey scriptc lutad framåt, en skrivstil med dubbla nedstreck.
 
@@ -75,8 +80,9 @@ Demonen läser indataenheterna och skriver aldrig till dem. Riddle utan `--demon
 
 `remarkable-redo` läser tre saker på plattan och skriver OK eller vad som saknas, med kommandot som rättar det:
 
-1. Xovi är laddat i appen (`LD_PRELOAD` i xochitl visar `xovi.so`) och `fragaClaude.qmd` ligger i
-   `/home/root/xovi/exthome/qt-resource-rebuilder/`.
+1. Xovi är laddat i appen (`LD_PRELOAD` i xochitl visar `xovi.so`), och `fragaClaude.qmd` i
+   `/home/root/xovi/exthome/qt-resource-rebuilder/` är samma version som `xovi/fragaClaude.qmd` i repot. Skiljer de sig
+   skriver skriptet `scp`-kommandot som lägger dit repots version.
 2. Demonen är version 2 eller senare (`/home/root/ab13/ab13 version` skriver `ab13 2`). Version 2 hittar pennan och
    beröringen efter namn. En äldre demon saknar kommandot `version` och räknas som för gammal.
 3. `remarkable-riddle --demon` är igång, vilket syns på plattan som processen `ab13 lyssna`.
@@ -97,10 +103,9 @@ Slutkoden är 0 när alla tre är OK, 1 när något saknas och 2 när plattan in
    $env:REMARKABLE_SPARRADE_MAPPAR = "Jobb"; .venv\Scripts\remarkable-riddle.exe --demon
    ```
 
-4. Kör `remarkable-redo` igen tills sista raden blir `Alla tre stegen är klara. Skriv frågan i Riddle och tryck på
-   AI-rutan.`
-5. Öppna boken `Riddle`, skriv frågan, dra nedåt från överkanten inom 6 sekunder och tryck på den svarta rutan AI.
-   Svaret kommer som PDF i rotmappen. Vill du ha svaret med bläck under frågan: lägg ned pennan och rör inte skärmen.
+4. Kör `remarkable-redo` igen tills sista raden börjar med `Alla tre stegen är klara.`
+5. Öppna boken `Riddle` och skriv frågan. Välj sedan enligt tabellen ovan: lägg ned pennan för bläck, eller tryck på
+   rutan PDF inom 6 sekunder för en ny PDF.
 
 Provat mot emulatorn 7 november 2026: före installationen flaggade skriptet den äldre demonen och Riddle. Efter
 `remarkable-demon installera` och `remarkable-riddle --demon` gav steg 2 och 3 OK. Steg 1 visar SAKNAS i emulatorn,
@@ -108,7 +113,7 @@ eftersom den saknar Xovi.
 
 Provat på plattan 8 november 2026: skriptet gav SAKNAS för alla tre stegen och OK efter `/home/root/xovi/start`,
 `remarkable-demon installera` och `remarkable-riddle --demon`. En fråga på engelska fick svar med bläck på engelska, och
-AI-rutan gav svaret som PDF i rotmappen.
+rutan i menyn (då med texten AI) gav svaret som PDF i rotmappen.
 
 ## Tidsmaskinen
 

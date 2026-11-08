@@ -158,7 +158,7 @@ class Vakt:
     def beroring(self, nu: float) -> None:
         """Ett finger på skärmen betyder sidbyte eller meny. Handflatan släpper strax efter strecket.
 
-        Pausen skickar aldrig en parkerad fråga. Bara AI-rutan tar fram den, och nästa streck släpper den."""
+        Pausen skickar aldrig en parkerad fråga. Bara rutan PDF i menyn tar fram den, och nästa streck släpper den."""
         if self._nere or (self._lyft is not None and nu - self._lyft < BERORING_MARGINAL_S):
             return
         if self._drag:
@@ -348,7 +348,7 @@ class Riddle:
               fortsatter: Callable[[], bool] = lambda: False, som_pdf: bool = False) -> str:
         """Svarar på en fråga. Handskrift lämnar datorn bara när boken bevisligen är öppen.
 
-        Rör någon skärmen medan Claude tänker, eller kom frågan via AI-rutan, kan en meny stå öppen. Pennan får
+        Rör någon skärmen medan Claude tänker, eller kom frågan via rutan PDF, kan en meny stå öppen. Pennan får
         aldrig skriva i systemets meny, så svaret kommer då som PDF."""
         if not self.oppen():
             return "fel bok"
