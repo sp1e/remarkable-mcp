@@ -104,7 +104,10 @@ class Vakt:
     def __init__(self, horn: Callable[[int, int], bool] = lambda x, y: False):
         self._horn = horn
         self._skicka = False
+        self._knapp = False
+        self.via_knapp = False
         self._drag: list[PennDrag] = []
+        self._parkerad: list[PennDrag] = []
         self._bok_oppen = False
         self._samlar = False
         self._nere = False
@@ -119,6 +122,7 @@ class Vakt:
         elif lage.nere and lage.sudd:
             self._rensa()
         elif lage.nere and not self._nere and self._bok_oppen:
+            self._parkerad = []
             self._drag.append([(lage.x, lage.y)])
             self._samlar = True
         elif lage.nere and self._samlar and self._drag[-1][-1] != (lage.x, lage.y):
@@ -133,13 +137,16 @@ class Vakt:
         self._nara = nara
 
     def knapp(self) -> None:
-        """Knappen "Fråga Claude" skickar det som står, som suddet i hörnet."""
-        self._skicka = bool(self._drag)
+        """Knappen "Fråga Claude" skickar det som står. Fingret som öppnade menyn parkerade frågan, så den tas fram."""
+        if not self._drag:
+            self._drag, self._parkerad = self._parkerad, []
+        self._skicka = self._knapp = bool(self._drag)
 
     def _rensa(self) -> None:
         self._drag.clear()
+        self._parkerad = []
         self._samlar = False
-        self._skicka = False
+        self._skicka = self._knapp = False
 
     def bok(self, oppen: bool) -> None:
         """Strecken följer boken. Lämnar du den försvinner de, så att spärrade böcker aldrig blir en fråga."""
@@ -149,10 +156,16 @@ class Vakt:
         self._bok_oppen = oppen
 
     def beroring(self, nu: float) -> None:
-        """Ett finger på skärmen betyder sidbyte eller meny. Handflatan släpper strax efter strecket."""
+        """Ett finger på skärmen betyder sidbyte eller meny. Handflatan släpper strax efter strecket.
+
+        Pausen skickar aldrig en parkerad fråga. Bara AI-rutan tar fram den, och nästa streck släpper den."""
         if self._nere or (self._lyft is not None and nu - self._lyft < BERORING_MARGINAL_S):
             return
-        self._rensa()
+        if self._drag:
+            self._parkerad = self._drag
+        self._drag = []
+        self._samlar = False
+        self._skicka = self._knapp = False
         self.botten = 0.0
 
     def lagg_tillbaka(self, drag: list[PennDrag], nu: float) -> None:
@@ -169,7 +182,8 @@ class Vakt:
         if not self._skicka and (self._nara or self._borta is None or nu - self._borta < PAUS_S):
             return None
         drag, self._drag = self._drag, []
-        self._skicka = False
+        self.via_knapp = self._knapp
+        self._skicka = self._knapp = False
         return drag
 
 
@@ -331,8 +345,11 @@ class Riddle:
         return sida_x >= BREDD / 2 - HORN and sida_y >= HOJD - HORN
 
     def svara(self, drag: list[PennDrag], vakt: Vakt, avbryt: Callable[[], bool],
-              fortsatter: Callable[[], bool] = lambda: False) -> str:
-        """Svarar på en fråga. Handskrift lämnar datorn bara när boken bevisligen är öppen."""
+              fortsatter: Callable[[], bool] = lambda: False, som_pdf: bool = False) -> str:
+        """Svarar på en fråga. Handskrift lämnar datorn bara när boken bevisligen är öppen.
+
+        Rör någon skärmen medan Claude tänker, eller kom frågan via AI-rutan, kan en meny stå öppen. Pennan får
+        aldrig skriva i systemets meny, så svaret kommer då som PDF."""
         if not self.oppen():
             return "fel bok"
         lage = self._platta.orientering()
@@ -349,9 +366,9 @@ class Riddle:
             return "tomt"
         if fortsatter():
             return "fortsätter"
-        if avbryt():
-            return "avbrutet"
         self._historik.append(text or "(en skiss)")
+        if som_pdf or avbryt():
+            return self._skicka_reserv(text, skiss)
         if skarm:
             return self._skriv_pa_skarmen(text, skiss, skarm, ram(sida), kalibrering, vakt, avbryt)
         return self._skriv_svar(text, skiss, max(y for d in sida for _, y in d), kalibrering, vakt, avbryt)
@@ -512,7 +529,7 @@ def lyssna(riddle: Riddle, adress: str, nyckel: str, demon: bool = False) -> int
             penna_rord.clear()
             status = ""
             try:
-                status = riddle.svara(drag, vakt, avbrott.is_set, penna_rord.is_set)
+                status = riddle.svara(drag, vakt, avbrott.is_set, penna_rord.is_set, som_pdf=vakt.via_knapp)
                 print(f"Svar: {status}", flush=True)
             except (Svarsfel, FelKonto, Avvisad, Nekad, PlattanSvararInte, OSError, ValueError) as fel:
                 print(f"Inget svar: {fel}", file=sys.stderr)

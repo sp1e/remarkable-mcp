@@ -293,10 +293,64 @@ def test_boken_kontrolleras_igen_fore_skrivningen():
     assert skrivna == []
 
 
-def test_inget_skrivs_om_simon_ror_skarmen_under_tiden():
-    riddle, skrivna = _riddle()
-    assert riddle.svara([[(4000, 3000), (5000, 3000)]], Vakt(), lambda: True) == "avbrutet"
-    assert skrivna == []
+def test_beroring_medan_claude_tanker_ger_svaret_som_pdf():
+    """Mätt 8/11: Simon öppnade menyn medan Claude tänkte och svaret kastades. Pennan skriver aldrig när någon rör
+    skärmen, så svaret kommer som PDF i stället."""
+    reserv: list = []
+    riddle, skrivna = _riddle(reserv=reserv.append)
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], Vakt(), lambda: True) == "reserv"
+    assert skrivna == [] and reserv
+
+
+def test_svar_via_ai_rutan_kommer_som_pdf():
+    """Menyn kan stå öppen efter trycket, och pennan får aldrig skriva i systemets meny."""
+    reserv: list = []
+    riddle, skrivna = _riddle(reserv=reserv.append)
+    assert riddle.svara([[(4000, 3000), (5000, 3000)]], ny_vakt(), lambda: False, som_pdf=True) == "reserv"
+    assert skrivna == [] and reserv
+
+
+def test_menyns_beroring_parkerar_fragan_och_ai_trycket_skickar_den():
+    vakt = ny_vakt()
+    _skrivet_drag(vakt)
+    vakt.beroring(0.4 + BERORING_MARGINAL_S + 1.0)
+    assert vakt.redo(100.0) is None
+    vakt.knapp()
+    assert vakt.redo(100.1) == [[(100, 200), (300, 500)]]
+    assert vakt.via_knapp
+
+
+def test_svar_efter_pausen_ar_inte_via_knapp():
+    vakt = ny_vakt()
+    _skrivet_drag(vakt)
+    assert vakt.redo(100.0)
+    assert not vakt.via_knapp
+
+
+def test_nytt_streck_efter_beroringen_slapper_den_parkerade_fragan():
+    vakt = ny_vakt()
+    _skrivet_drag(vakt)
+    vakt.beroring(10.0)
+    vakt.penna(UPPE, 20.0)
+    vakt.penna(Pennlage(x=700, y=800, narvaro=True, nere=True, tryck=2000), 20.1)
+    vakt.penna(BORTA, 20.2)
+    vakt.knapp()
+    assert vakt.redo(20.3) == [[(700, 800)]]
+
+
+@pytest.mark.parametrize("rensa", ["sudd", "bok"])
+def test_sudd_och_lamnad_bok_rensar_aven_den_parkerade_fragan(rensa):
+    vakt = ny_vakt()
+    _skrivet_drag(vakt)
+    vakt.beroring(10.0)
+    if rensa == "sudd":
+        vakt.penna(SUDD, 11.0)
+        vakt.penna(BORTA, 11.1)
+    else:
+        vakt.bok(False)
+        vakt.bok(True)
+    vakt.knapp()
+    assert vakt.redo(100.0) is None
 
 
 def test_den_som_fortsatter_skriva_far_inget_svar_mitt_i_tanken():
