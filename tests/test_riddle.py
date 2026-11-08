@@ -16,6 +16,7 @@ from remarkable_mcp.riddle import (
     PAUS_S,
     Riddle,
     SYSTEM,
+    SYSTEM_PDF,
     Svarsfel,
     Vakt,
     claude_argv,
@@ -505,6 +506,15 @@ def test_svar_som_bara_ar_tecken_handstilen_saknar_kraschar_inte():
 
 def test_system_beskriver_ritformatet():
     assert "SKISS" in SYSTEM and "1000" in SYSTEM
+
+
+@pytest.mark.parametrize("system", [SYSTEM, SYSTEM_PDF], ids=["bok", "pdf"])
+def test_svaret_foljer_fragans_sprak(system):
+    """Simon 8/11: en fråga på engelska ska få svar på engelska. Svenska är reserv när språket inte går att avgöra."""
+    assert system.count("på svenska") == 1
+    assert "samma språk som" in system
+    assert "engelska" in system
+    assert "Går språket inte att avgöra: svara på svenska." in system
 
 
 def test_rutnatet_finns_bara_i_bilden_till_claude():

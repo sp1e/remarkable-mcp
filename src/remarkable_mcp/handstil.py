@@ -1,6 +1,7 @@
-"""Text som enkelstreck, så att plattans egen penna kan skriva den.
+"""Text som streck, så att plattans egen penna kan skriva den.
 
-Typsnittet Hershey scripts har bara ASCII. Bokstäverna å, ä och ö sätts ihop av a, A, o, O och prickar.
+Handstilen efterliknar dagbokens kopparstick: Hershey scriptc, där nedstrecken är dubbla som med en bred penna,
+lutad framåt. Typsnittet har bara ASCII. Bokstäverna å, ä och ö sätts ihop av a, A, o, O och prickar.
 Koordinaterna följer sidan: y växer nedåt.
 """
 from __future__ import annotations
@@ -14,12 +15,14 @@ from HersheyFonts import HersheyFonts
 Punkt = tuple[float, float]
 Drag = list[Punkt]
 
+TYPSNITT = "scriptc"
 SKALA = 2.6
 RADHOJD = 90.0
 MAX_STEG = 8.0
 TOPP = 16 * SKALA
-SPEL = 4 * SKALA
-NEDHANG = 24 * SKALA  # Svansen på g, j och y når 21 enheter under mittlinjen i scripts.
+NEDHANG = 24 * SKALA  # Svansen på g, j och y når 21 enheter under mittlinjen i scriptc.
+FRAMLUT = 0.25  # Enheter åt höger per enhet uppåt, räknat från svansens botten.
+SVANS = 21
 BAS = {"å": "a", "ä": "a", "ö": "o", "Å": "A", "Ä": "A", "Ö": "O"}
 PRICK_Y_LITEN, PRICK_Y_STOR = -4.0, -15.0
 PRICK_LANGD = 1.5
@@ -34,13 +37,34 @@ ERSATT = str.maketrans({"—": "-", "–": "-", "−": "-", "“": '"', "”": '
 @lru_cache(maxsize=1)
 def _typsnitt() -> HersheyFonts:
     typsnitt = HersheyFonts()
-    typsnitt.load_default_font("scripts")
+    typsnitt.load_default_font(TYPSNITT)
     return typsnitt
 
 
 @lru_cache(maxsize=128)
 def _glyf(tecken: str):
     return next(iter(_typsnitt().glyphs_for_text(BAS.get(tecken, tecken))))
+
+
+def _lutad(glyf, a: float, b: float) -> float:
+    """x i enheter från pennans läge, efter lutningen."""
+    return a - glyf.left_offset + (SVANS - b) * FRAMLUT
+
+
+@lru_cache(maxsize=1)
+def _utstick() -> tuple[float, float]:
+    """Hur långt svansar och lutning når till vänster om pennan och till höger om sista tecknets bredd."""
+    vanster = hoger = 0.0
+    for tecken in [*map(chr, range(33, 127)), *BAS]:
+        glyf = _glyf(tecken)
+        for a, b in [p for streck in glyf.strokes for p in streck]:
+            x = _lutad(glyf, a, b)
+            vanster, hoger = max(vanster, -x), max(hoger, x - glyf.char_width)
+    return vanster * SKALA, hoger * SKALA
+
+
+def _spel() -> float:
+    return sum(_utstick())
 
 
 def rensa_text(text: str) -> str:
@@ -118,11 +142,11 @@ def _tecken(tecken: str, x: float, y: float) -> list[Drag]:
     bitar = [list(streck) for streck in glyf.strokes]
     if tecken in BAS:
         bitar.extend(_prickar(tecken))
-    return [tatat([(x + (a - glyf.left_offset) * SKALA, y + b * SKALA) for a, b in bit]) for bit in bitar]
+    return [tatat([(x + _lutad(glyf, a, b) * SKALA, y + b * SKALA) for a, b in bit]) for bit in bitar]
 
 
 def antal_rader(text: str, bredd: float) -> int:
-    return len(_radbryt(rensa_text(text), bredd - SPEL))
+    return len(_radbryt(rensa_text(text), bredd - _spel()))
 
 
 def textens_hojd(text: str, bredd: float) -> float:
@@ -135,12 +159,12 @@ def drag_for_text(text: str, x: float, y: float, bredd: float, max_rader: int) -
     """Dragen för texten från (x, y). Text som inte får plats kortas med tre punkter."""
     if max_rader <= 0:
         return []
-    rader = _radbryt(rensa_text(text), bredd - SPEL)
+    rader = _radbryt(rensa_text(text), bredd - _spel())
     if len(rader) > max_rader:
-        rader = [*rader[:max_rader - 1], _kapad(rader[max_rader - 1], bredd - SPEL)]
+        rader = [*rader[:max_rader - 1], _kapad(rader[max_rader - 1], bredd - _spel())]
     drag: list[Drag] = []
     for nummer, rad in enumerate(rader):
-        penna_x = x
+        penna_x = x + _utstick()[0]
         for tecken in rad:
             drag.extend(_tecken(tecken, penna_x, y + nummer * RADHOJD + TOPP))
             penna_x += _framsteg(tecken)
