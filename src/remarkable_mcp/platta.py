@@ -40,6 +40,7 @@ ORIENTERING = re.compile(r"Setting new orientation (\w+)")
 SKARM_BYTE = SKARM_BREDD * SKARM_HOJD * 4
 SKARM_HOPP = 64
 MALLOC_HUVUD = 16
+MMAPPAD = 2
 SIDA_BYTE = 4096
 MAPS_RAD = re.compile(r"([0-9a-f]+)-([0-9a-f]+) (\S+) \S+ \S+ \S+\s*(.*)")
 SEKTION = re.compile(r"^@@ (\S+)\s*$\n?", re.MULTILINE)
@@ -250,7 +251,8 @@ class Platta:
             huvud = self._minne(pid, adress, MALLOC_HUVUD)
             if len(huvud) < MALLOC_HUVUD:
                 break
-            storlek = int.from_bytes(huvud[8:], "little") & ~7
+            falt = int.from_bytes(huvud[8:], "little")
+            storlek = falt & ~7
             if storlek >= SKARM_BYTE + MALLOC_HUVUD:
                 if adress + MALLOC_HUVUD + SKARM_BYTE > slut:
                     break
@@ -258,6 +260,8 @@ class Platta:
             if storlek < MALLOC_HUVUD or adress + storlek + MALLOC_HUVUD > slut:
                 break
             adress += storlek
+            if falt & MMAPPAD:  # Mätt 8/11: ett mmappat block slutar 16 byte före sidgränsen där nästa börjar.
+                adress = -(-adress // SIDA_BYTE) * SIDA_BYTE
         raise PlattanSvararInte("Hittar inte skärmbilden i appens minne.")
 
     def skarmadress(self) -> int:

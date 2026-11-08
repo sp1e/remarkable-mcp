@@ -61,6 +61,14 @@ def test_bilden_hittas_efter_mindre_block():
     assert Platta(minne).skarm() == BILD
 
 
+def test_bilden_hittas_efter_mmappat_block():
+    """Mätt 8/11 efter omstart: blocken är mmappade (flagga 2) och nästa block börjar på nästa sidgräns, 16 byte
+    efter det förra blockets slut. Utan avrundningen läste sökningen nollor och gav upp."""
+    forsta = struct.pack("<QQ", 0, 0x2FF0 | 2) + bytes([0xAA]) * (0x2FF0 - 16) + bytes(16)
+    minne = Minne(forsta + struct.pack("<QQ", 0, (SKARM_BYTE + 1264) | 2) + BILD + bytes(4096))
+    assert Platta(minne).skarm() == BILD
+
+
 def test_utan_drm_hittas_ingen_bild():
     with pytest.raises(PlattanSvararInte):
         Platta(Minne(b"", rader=[EFTER])).skarm()
