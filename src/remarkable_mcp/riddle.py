@@ -12,6 +12,7 @@ import base64
 import io
 import json
 import logging
+import math
 import os
 import queue
 import shutil
@@ -29,6 +30,7 @@ from typing import Protocol
 
 from PIL import Image, ImageDraw
 
+from remarkable_mcp.blacket import Arkiv, forlangd, skriv_med_suddet
 from remarkable_mcp.demon import demonstrom, matning
 from remarkable_mcp.handstil import RADHOJD, Drag, antal_rader, drag_for_text, textens_hojd
 from remarkable_mcp.marginal import (HANDSTIL, KalibreringMisslyckades, forminskad, kalibrera_skarm, kryss,
@@ -382,8 +384,15 @@ class Riddle:
                  fraga: Callable[[bytes, list[str]], str],
                  skriv: Callable[[list[PennDrag], Callable[[], bool]], bool] | None,
                  reserv: Callable[[list[list[tuple[float, float]]]], None],
-                 skarm: Callable[[], bytes] | None = None):
+                 skarm: Callable[[], bytes] | None = None,
+                 sudda: Callable[[list[PennDrag], Callable[[], bool]], bool] | None = None,
+                 arkiv: Arkiv | None = None):
         self._platta = platta
+        self._sudda = sudda
+        self._arkiv = arkiv
+        self._forra_svaret: list[Drag] = []
+        self._senast_skrivet: list[Drag] = []
+        self._tyst_till = 0.0
         self._skarm = skarm
         self._bok_id = bok_id
         self._kalibrering = kalibrering
@@ -399,6 +408,22 @@ class Riddle:
 
     def oppen(self) -> bool:
         return self._platta.oppet_dokument() == self._bok_id
+
+    def tyst(self, nu: float) -> bool:
+        """Under eget sudd och tills ekot kommit: suddets lutning är ingen riktig penna och ingen fortsatt fråga."""
+        return nu < self._tyst_till
+
+    def _sjunk(self, sida: list[list[tuple[float, float]]], kalibrering: Kalibrering,
+               avbryt: Callable[[], bool]) -> bool:
+        """Frågan och förra svaret sjunker in. Förra svaret glöms även om suddet avbryts, så att det aldrig suddas två
+        gånger över det skribenten skrivit sedan."""
+        drag = [forlangd(d) for d in (*sida, *self._forra_svaret)]
+        self._forra_svaret = []
+        self._tyst_till = math.inf
+        try:
+            return self._sudda([[kalibrering.till_enhet(*self._vrid(p)) for p in d] for d in drag], avbryt)
+        finally:
+            self._tyst_till = time.monotonic() + EKO_S
 
     def _vrid(self, punkt: tuple[float, float]) -> tuple[float, float]:
         """Pennan följer panelen, sidan följer sensorn. Upp och ned speglas båda axlarna."""
@@ -426,7 +451,13 @@ class Riddle:
         skarm = Image.open(io.BytesIO(self._skarm())) if self._skarm else None
         ut = io.BytesIO()
         (markera(skarm, sida) if skarm else med_rutnat(rita_drag(sida))).save(ut, format="PNG")
+        sjunker = self._sudda is not None and skarm is None
+        post = self._arkiv.fraga(ut.getvalue()) if sjunker and self._arkiv else None
+        if sjunker:
+            self._sjunk(sida, kalibrering, avbryt)
         text, skiss = las_svar(self._fraga(ut.getvalue(), list(self._historik)))
+        if post:
+            self._arkiv.svar(post, text)
         if not text and not skiss:
             return "tomt"
         if fortsatter():
@@ -436,6 +467,10 @@ class Riddle:
             return self._skicka_reserv(text, skiss)
         if skarm:
             return self._skriv_pa_skarmen(text, skiss, skarm, ram(sida), kalibrering, vakt, avbryt)
+        if sjunker:
+            status = self._skriv_dar_fragan_stod(text, skiss, ram(sida)[1], kalibrering, vakt, avbryt)
+            self._forra_svaret = self._senast_skrivet if status in ("skrivet", "avbrutet") else []
+            return status
         return self._skriv_svar(text, skiss, max(y for d in sida for _, y in d), kalibrering, vakt, avbryt)
 
     def _skicka_reserv(self, text: str, skiss: list[Drag]) -> str:
@@ -467,10 +502,22 @@ class Riddle:
         svar = skiss + drag_for_text(text, MARGINAL - BREDD / 2, y, bredd, int((HOJD - MARGINAL - y) / RADHOJD))
         return self._skriv_drag(svar, botten, kalibrering, vakt, avbryt)
 
+    def _skriv_dar_fragan_stod(self, text: str, skiss: list[Drag], topp: float, kalibrering: Kalibrering,
+                               vakt: Vakt, avbryt: Callable[[], bool]) -> str:
+        """Frågan har sjunkit in, så svaret börjar där den stod. Får det inte plats där börjar det överst på sidan."""
+        bredd = BREDD - 2 * MARGINAL
+        hojd = textens_hojd(text, bredd)
+        y = next((y for y in (topp, float(MARGINAL)) if y + hojd + MARGINAL <= HOJD), None)
+        if self._kalibrering is None or self._skriv is None or (text and y is None):
+            return self._skicka_reserv(text, skiss)
+        svar = skiss + drag_for_text(text, MARGINAL - BREDD / 2, y or MARGINAL, bredd, antal_rader(text, bredd))
+        return self._skriv_drag(svar, topp, kalibrering, vakt, avbryt)
+
     def _skriv_drag(self, svar: list[Drag], botten: float, kalibrering: Kalibrering, vakt: Vakt,
                     avbryt: Callable[[], bool]) -> str:
         if not self.oppen():
             return "fel bok"
+        self._senast_skrivet = svar
         if not self._skriv([[kalibrering.till_enhet(*self._vrid(p)) for p in d] for d in svar], avbryt):
             return "avbrutet"
         vakt.notera_botten(max((p[1] for d in svar for p in d), default=botten))
@@ -567,9 +614,13 @@ def lyssna(riddle: Riddle, adress: str, nyckel: str, demon: bool = False) -> int
     lutning, avbrottsvakt = Lutningsvakt(), Avbrottsvakt()
 
     def vid_penna(data: bytes) -> None:
+        nu = time.monotonic()
+        avbrottsvakt.penna(data, nu)
+        lutad = lutning.mata(data)
+        if riddle.tyst(nu):
+            return
         penna_rord.set()
-        avbrottsvakt.penna(data, time.monotonic())
-        if lutning.mata(data):
+        if lutad:
             avbrott.set()
 
     def vid_beroring(data: bytes) -> None:
@@ -681,7 +732,9 @@ def main() -> int:
         riddle = Riddle(Platta.over_ssh(adress, nyckel), bok_id, kalibrering,
                         fraga_claude(data / "riddle" / "tom", SYSTEM_PDF if argument.pdf else SYSTEM),
                         skriv_med_pennan(skrivare) if kalibrering else None,
-                        reserv_som_pdf(data / "riddle", ladda_upp), skarm=tjanst.skarm if argument.pdf else None)
+                        reserv_som_pdf(data / "riddle", ladda_upp), skarm=tjanst.skarm if argument.pdf else None,
+                        sudda=skriv_med_suddet(skrivare) if kalibrering and not argument.pdf else None,
+                        arkiv=Arkiv(data / "riddle" / "arkiv"))
     except (Nekad, FelKonto, Svarsfel, KalibreringMisslyckades, PlattanSvararInte, ValueError) as fel:
         print(fel, file=sys.stderr)
         return 1

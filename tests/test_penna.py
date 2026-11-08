@@ -28,6 +28,7 @@ from remarkable_mcp.penna import (
     Lutningsvakt,
     Pennskrivare,
     spara_kalibrering,
+    sudd_som_paket,
 )
 
 
@@ -197,6 +198,20 @@ def test_avbrutet_drag_lyfter_pennan(monkeypatch):
     assert (EV_KEY, BTN_PENNA, 0) in poster(process.stdin.skrivet)
 
 
+def test_avbrutet_sudd_lyfter_suddet(monkeypatch):
+    """Annars står suddet kvar nere i appen och nästa riktiga penndrag kan sudda."""
+    process = FalskProcess(FalskRor())
+
+    def halvt():
+        yield from sudd_som_paket([(10, 20), (30, 40)])[:6]
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        with skrivare(monkeypatch, process) as penna:
+            penna.spela(halvt())
+    assert (EV_KEY, BTN_SUDD, 0) in poster(process.stdin.skrivet)
+
+
 def test_fardigt_drag_lyfts_bara_en_gang(monkeypatch):
     process = FalskProcess(FalskRor())
     with skrivare(monkeypatch, process) as penna:
@@ -250,3 +265,36 @@ def test_draget_trycker_nastan_fullt():
     lagen = tolk.mata(b"".join(drag_som_paket([(10, 20), (30, 40), (50, 60)])))
     tryck = [l.tryck for l in lagen if l.nere]
     assert tryck and min(tryck) >= 0.95 * MAX_TRYCK
+
+
+
+def test_suddet_harmar_pennans_baksida():
+    """Mätt 8/11: appen suddar bara när pennan först anmäler spetsen och sedan byter till suddet i samma rapport,
+    med lutning och stort avstånd under kontakten. Penntolken ska se sudd hela tiden ytan berörs."""
+    lagen = Penntolk().mata(b"".join(sudd_som_paket([(10, 20), (30, 40), (50, 60)])))
+    nere = [l for l in lagen if l.nere]
+    assert nere and all(l.sudd and not l.narvaro for l in nere)
+    assert lagen[0].narvaro and not lagen[0].sudd
+    assert not lagen[-1].sudd and not lagen[-1].nere and not lagen[-1].narvaro
+
+
+def _poster(paket):
+    return [(t, k, v) for d in paket for _, _, t, k, v in HANDELSE.iter_unpack(d)]
+
+
+def test_suddet_skickar_lutning_och_stort_avstand():
+    poster = _poster(sudd_som_paket([(10, 20), (30, 40)]))
+    assert any(t == EV_ABS and k == ABS_LUTNING_X for t, k, _ in poster)
+    assert any(t == EV_ABS and k == ABS_AVSTAND and v > 10000 for t, k, v in poster)
+
+
+def test_varannat_sudd_har_ny_lutning():
+    """Kärnan släpper ett ABS-värde som inte ändrats. Samma lutning två gånger i rad nådde aldrig appen och suddade inte."""
+    lutning = lambda udda: [v for t, k, v in _poster(sudd_som_paket([(1, 1)], udda=udda)) if k == ABS_LUTNING_X]
+    assert lutning(False) != lutning(True)
+
+
+def test_suddet_utanfor_skrivytan_avvisas():
+    with pytest.raises(ValueError):
+        sudd_som_paket([(MAX_X + 1, 1)])
+    assert sudd_som_paket([]) == []

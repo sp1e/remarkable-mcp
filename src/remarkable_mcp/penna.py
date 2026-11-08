@@ -29,6 +29,10 @@ ENHET_BERORING = "/dev/input/event3"
 AVSTAND_LUFT = 200
 TRYCK_DRAG = 3950  # Mätt 8/11: 2200 gav tunna drag (126–198 av 255); Simons egna ligger på 190–228.
 PAUS_PAKET_S = 0.004
+# Suddets värden ur den riktiga pennans inspelning 8/11.
+SUDD_SVAVAR, SUDD_KONTAKT, SUDD_LYFT = 2800, 16500, 1800
+SUDD_LUTNING = (-2200, 200)
+SUDD_SVAVA = 5
 LASBLOCK = 4096
 STANG_S = 10
 MARGINAL_YTA = 0.2
@@ -197,7 +201,9 @@ def _paket(*poster: tuple[int, int, int]) -> bytes:
     return b"".join(HANDELSE.pack(0, 0, *post) for post in (*poster, (EV_SYN, 0, 0)))
 
 
-LYFT = _paket((EV_KEY, BTN_BERORING, 0), (EV_ABS, ABS_TRYCK, 0)) + _paket((EV_KEY, BTN_PENNA, 0))
+# Både spetsen och suddet släpps. Kärnan släpper den knapp som redan är uppe, så lyftet passar efter penna och sudd.
+LYFT = (_paket((EV_KEY, BTN_BERORING, 0), (EV_ABS, ABS_TRYCK, 0))
+        + _paket((EV_KEY, BTN_PENNA, 0), (EV_KEY, BTN_SUDD, 0)))
 
 
 def drag_som_paket(punkter: list[tuple[int, int]], tryck: int = TRYCK_DRAG) -> list[bytes]:
@@ -213,6 +219,31 @@ def drag_som_paket(punkter: list[tuple[int, int]], tryck: int = TRYCK_DRAG) -> l
             *(_paket((EV_ABS, ABS_X, a), (EV_ABS, ABS_Y, b), (EV_ABS, ABS_TRYCK, tryck)) for a, b in punkter[1:]),
             _paket((EV_KEY, BTN_BERORING, 0), (EV_ABS, ABS_TRYCK, 0), (EV_ABS, ABS_AVSTAND, AVSTAND_LUFT)),
             _paket((EV_KEY, BTN_PENNA, 0))]
+
+
+def sudd_som_paket(punkter: list[tuple[int, int]], udda: bool = False) -> list[bytes]:
+    """Pennans baksida längs punkterna, i pennans koordinater. Suddar det den passerar.
+
+    Härmar den riktiga pennan (inspelad 8/11): spetsen anmäls, byts mot suddet i samma rapport, lutning och avstånd
+    följer, och under kontakten är avståndet stort. Kärnan släpper ett ABS-värde som inte ändrats, och utan ny
+    lutning suddade appen inte. Växla därför udda mellan två sudd i rad."""
+    if not punkter:
+        return []
+    if any(not (0 <= x <= MAX_X and 0 <= y <= MAX_Y) for x, y in punkter):
+        raise ValueError("Suddet går utanför skrivytan.")
+    x, y = punkter[0]
+    steg = int(udda)
+    return [_paket((EV_KEY, BTN_PENNA, 1), (EV_ABS, ABS_AVSTAND, 0), (EV_ABS, ABS_X, x), (EV_ABS, ABS_Y, y)),
+            _paket((EV_KEY, BTN_PENNA, 0), (EV_KEY, BTN_SUDD, 1)),
+            _paket((EV_ABS, ABS_AVSTAND, SUDD_SVAVAR), (EV_ABS, ABS_LUTNING_X, SUDD_LUTNING[0] - steg),
+                   (EV_ABS, ABS_LUTNING_Y, SUDD_LUTNING[1] + steg)),
+            *(_paket((EV_ABS, ABS_X, x), (EV_ABS, ABS_Y, y)) for _ in range(SUDD_SVAVA)),
+            _paket((EV_KEY, BTN_BERORING, 1), (EV_ABS, ABS_TRYCK, MAX_TRYCK), (EV_ABS, ABS_AVSTAND, SUDD_KONTAKT),
+                   (EV_ABS, ABS_X, x), (EV_ABS, ABS_Y, y)),
+            *(_paket((EV_ABS, ABS_X, a), (EV_ABS, ABS_Y, b)) for a, b in punkter[1:]),
+            _paket((EV_KEY, BTN_BERORING, 0), (EV_ABS, ABS_TRYCK, 0)),
+            _paket((EV_ABS, ABS_AVSTAND, SUDD_LYFT)),
+            _paket((EV_KEY, BTN_SUDD, 0))]
 
 
 def strom(vard: str, nyckel: str, enhet: str = ENHET_PENNA) -> Iterator[bytes]:
