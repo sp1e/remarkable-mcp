@@ -24,6 +24,7 @@ remarkable-viloskarm = "remarkable_mcp.viloskarm:main"
 remarkable-panel = "remarkable_mcp.panel:main"
 remarkable-emulator = "remarkable_mcp.emulator:main"
 remarkable-redo = "remarkable_mcp.redo:main"
+remarkable-xovi-autostart = "remarkable_mcp.autostart:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

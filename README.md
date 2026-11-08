@@ -156,9 +156,8 @@ att samma adress fungerar på plattan. Proxyn hämtar läget ur privata HK-47 (`
 
 ## Xovi på plattan
 
-Knappen och panelen kräver Xovi, som laddar tillägg i plattans app. Installationen ligger bara i `/home/root/xovi`, och
-Xovi startar aldrig när plattan startar. En omstart av plattan ger alltså originalet tillbaka, utan knapp och panel.
-Mätt på 3.29.1.0 den 7 november 2026.
+Knappen och panelen kräver Xovi, som laddar tillägg i plattans app. Installationen ligger i `/home/root/xovi`. Mätt på
+3.29.1.0 den 7 november 2026.
 
 | Del | Version | sha512 (början) |
 |---|---|---|
@@ -171,10 +170,36 @@ Mätt på 3.29.1.0 den 7 november 2026.
   `echo | timeout 600 /home/root/xovi/rebuild_hashtable`, som startar om appen och väntar på att du låser upp.
   Efter en OS-uppdatering byggs tabellen om innan Xovi startas.
 - Knappens fil läggs i `/home/root/xovi/exthome/qt-resource-rebuilder/`.
-- `/home/root/xovi/start` startar Xovi efter varje omstart, och plattan låses då. `/home/root/xovi/stock` startar appen
-  utan Xovi.
+- `/home/root/xovi/start` startar Xovi för hand, och plattan låses då. `/home/root/xovi/stock` startar appen utan Xovi.
 - Kontroll: `tr "\0" "\n" < /proc/$(pidof xochitl)/environ | grep LD_PRELOAD` ska visa `xovi.so`, och journalen för
   `xochitl` ska visa `Loading file fragaClaude.qmd` och `[AppLoad]: Loaded app root …/hk47-panel`.
+
+### Autostart efter omstart
+
+`remarkable-xovi-autostart installera` får plattan att starta Xovi själv när den startar. Enheten `ab13-xovi.service`
+hamnar i rotfilsystemets `/etc/systemd/system`, eftersom `/etc` på plattan är ett överlager i RAM som töms vid omstart.
+Rotfilsystemet görs skrivbart bara under installationen, och kommandot kontrollerar efteråt att det är skrivskyddat igen.
+
+Skriptet `xovi/ab13-autostart.sh` har tre spärrar:
+
+1. Xovi startar bara på 3.29.1.0. På en annan version får originalet starta orört.
+2. Finns `/home/root/xovi/ingen-autostart` hoppar plattan över starten.
+3. Kraschvakten väntar 30 s. Kör appen utan Xovi, har den startat om eller saknas den, återställer vakten originalet och
+   skapar spärrfilen. Ett försök som avbröts av en omstart skapar också spärrfilen.
+
+| Kommando | Gör |
+|---|---|
+| `remarkable-xovi-autostart installera` | Lägger skriptet i `/home/root/xovi` och enheten i rotfilsystemet |
+| `remarkable-xovi-autostart ta-bort` | Tar bort enheten och skriptet |
+| `remarkable-xovi-autostart status` | Visar enhet, aktivering, skript, spärr, rotfilsystemets läge och journalen |
+| `remarkable-xovi-autostart slapp` | Tar bort spärrfilen efter att kraschvakten slagit till |
+
+- En OS-uppdatering byter rotpartition och tar då bort enheten. Bygg om hashtabellen och kör `installera` igen.
+- `remarkable-redo` visar spärren och kommandot som släpper den.
+- Prov 8 november 2026: efter `systemctl reboot` stod `ab13-autostart: Xovi körs` i journalen efter 45 s, med
+  `LD_PRELOAD=/home/root/xovi/xovi.so` och rotfilsystemet skrivskyddat.
+- Säger installationen att rotfilsystemet inte är skrivskyddat: starta om plattan. Den monterar `/` skrivskyddat vid
+  uppstart.
 
 ## Emulatorn
 

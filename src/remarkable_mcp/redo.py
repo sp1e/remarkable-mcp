@@ -27,6 +27,7 @@ DEMON_VERSION = 2
 FAKTA = f"""p=$(pidof xochitl | cut -d' ' -f1)
 [ -n "$p" ] && echo "preload=$(tr '\\0' '\\n' < /proc/$p/environ | grep '^LD_PRELOAD=' | cut -d= -f2-)"
 [ -x {XOVI}/start ] && echo start=ja
+[ -f {XOVI}/ingen-autostart ] && echo "sparr=$(head -n 1 {XOVI}/ingen-autostart)"
 [ -f {KNAPP} ] && echo "knapp=$(md5sum < {KNAPP} | cut -d' ' -f1)"
 [ -x {BIN} ] && echo "demon=$({BIN} version 2>/dev/null || echo gammal)"
 for d in $(pidof ab13); do echo "process=$(tr '\\0' ' ' < /proc/$d/cmdline)"; done
@@ -89,6 +90,10 @@ def kontrollera_xovi(fakta: Fakta, ssh: Callable[[str], str],
     if _forsta(fakta, "start") != "ja":
         return Steg(1, "Xovi", False, f"Xovi är inte installerat i {XOVI}.",
                     "Installera Xovi enligt README, avsnittet Xovi på plattan.")
+    if "xovi.so" not in _forsta(fakta, "preload") and _forsta(fakta, "sparr"):
+        return Steg(1, "Xovi", False, f"Autostarten stoppade Xovi: {_forsta(fakta, 'sparr')}.",
+                    f"remarkable-xovi-autostart slapp, sedan {ssh(f'{XOVI}/start')}  (plattan låses, lås upp den "
+                    "efteråt)")
     if "xovi.so" not in _forsta(fakta, "preload"):
         return Steg(1, "Xovi", False, "Xovi är installerat, men appen körs utan Xovi. Plattan har startats om.",
                     f"{ssh(f'{XOVI}/start')}  (plattan låses, lås upp den efteråt)")

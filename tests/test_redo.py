@@ -75,6 +75,14 @@ def test_gammal_knappfil_flaggas_med_kopieringskommandot():
     assert "scp" in steg.rattelse and "/home/root/xovi/start" in steg.rattelse
 
 
+def test_kraschvaktens_sparr_visas_med_kommandot_som_slapper_den():
+    rad = "preload=\nstart=ja\nsparr=2026-11-08 14:50:00 appen körde inte stabilt med Xovi efter 30 s\n"
+    steg = kontrollera_xovi(las_fakta(rad), ssh)
+    assert not steg.ok
+    assert "appen körde inte stabilt" in steg.besked
+    assert steg.rattelse.startswith("remarkable-xovi-autostart slapp")
+
+
 def test_rutan_i_menyn_heter_pdf():
     """Simon 8/11: rutan ger alltid PDF, och det ska stå på den. Bläck får du med pennan."""
     assert 'text: "PDF"' in QMD.read_text(encoding="utf-8")
