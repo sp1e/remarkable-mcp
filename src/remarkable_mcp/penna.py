@@ -21,6 +21,8 @@ HANDELSE = struct.Struct("<qqHHi")
 EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
 ABS_X, ABS_Y, ABS_TRYCK, ABS_AVSTAND, ABS_LUTNING_X, ABS_LUTNING_Y = 0, 1, 24, 25, 26, 27
 BTN_PENNA, BTN_SUDD, BTN_BERORING = 320, 321, 330
+ABS_MT_SLOT, ABS_MT_STORLEK, ABS_MT_VERKTYG, ABS_MT_SPAR = 47, 48, 55, 57
+MT_VERKTYG_HANDFLATA = 2
 MAX_X, MAX_Y, MAX_TRYCK = 9620, 13000, 4096
 ENHET_PENNA = "/dev/input/event2"
 ENHET_BERORING = "/dev/input/event3"
@@ -71,6 +73,55 @@ class Penntolk:
             elif typ == EV_SYN and kod == 0:
                 lagen.append(Pennlage(**self._lage))
         return lagen
+
+
+@dataclass(frozen=True)
+class Kontakt:
+    """En kontakt på beröringsskärmen som började (slut=False) eller släppte (slut=True)."""
+    slot: int
+    slut: bool
+    storlek: int = 0
+    handflata: bool = False
+
+
+class Beroringstolk:
+    """Gör beröringsskärmens multitouch-poster till kontakter. Storleken är den största under kontakten.
+
+    Skärmen skickar TOOL_TYPE bara när det ändras, så verktyget minns per slot även mellan kontakter."""
+
+    def __init__(self):
+        self._rest = b""
+        self._slot = 0
+        self._verktyg: dict[int, int] = {}
+        self._aktiva: dict[int, list[int]] = {}
+
+    def _slapp(self, slot: int, ut: list[Kontakt]) -> None:
+        if slot in self._aktiva:
+            storlek, handflata = self._aktiva.pop(slot)
+            ut.append(Kontakt(slot, True, storlek, bool(handflata)))
+
+    def mata(self, data: bytes) -> list[Kontakt]:
+        data = self._rest + data
+        hela = len(data) - len(data) % HANDELSE.size
+        self._rest = data[hela:]
+        ut: list[Kontakt] = []
+        for _, _, typ, kod, varde in HANDELSE.iter_unpack(data[:hela]):
+            if typ != EV_ABS:
+                continue
+            if kod == ABS_MT_SLOT:
+                self._slot = varde
+            elif kod == ABS_MT_SPAR:
+                self._slapp(self._slot, ut)
+                if varde >= 0:
+                    self._aktiva[self._slot] = [0, self._verktyg.get(self._slot) == MT_VERKTYG_HANDFLATA]
+                    ut.append(Kontakt(self._slot, False))
+            elif kod == ABS_MT_VERKTYG:
+                self._verktyg[self._slot] = varde
+                if self._slot in self._aktiva and varde == MT_VERKTYG_HANDFLATA:
+                    self._aktiva[self._slot][1] = True
+            elif kod == ABS_MT_STORLEK and self._slot in self._aktiva:
+                self._aktiva[self._slot][0] = max(self._aktiva[self._slot][0], varde)
+        return ut
 
 
 @dataclass(frozen=True)

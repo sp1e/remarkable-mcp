@@ -33,7 +33,8 @@ from remarkable_mcp.demon import demonstrom, matning
 from remarkable_mcp.handstil import RADHOJD, Drag, antal_rader, drag_for_text, textens_hojd
 from remarkable_mcp.marginal import (HANDSTIL, KalibreringMisslyckades, forminskad, kalibrera_skarm, kryss,
                                      ledig_yta, markera, ram)
-from remarkable_mcp.penna import (ENHET_BERORING, ENHET_PENNA, Kalibrering, Lutningsvakt, Penntolk, Pennlage,
+from remarkable_mcp.penna import (ENHET_BERORING, ENHET_PENNA, Beroringstolk, Kalibrering, Kontakt, Lutningsvakt,
+                                  Penntolk, Pennlage,
                                   Pennskrivare, drag_som_paket, kalibrering_ur_par, las_kalibrering,
                                   spara_kalibrering, strom)
 from remarkable_mcp.platta import STAENDE, UPP_OCH_NED, Platta, PlattanSvararInte
@@ -47,6 +48,7 @@ BOK = "Riddle"
 PAUS_S = 6.0
 BEVAKA_S = 2.0
 BERORING_MARGINAL_S = 1.5
+HANDFLATA_STORLEK = 20  # TOUCH_MAJOR. Mätt 8/11: fingrar 8–12, handflator 25–63.
 EKO_S = 1.0
 LUFT = 40.0
 HORN = 160.0
@@ -98,6 +100,50 @@ class Svarsfel(Exception):
     """Lokala Claude gav inget svar."""
 
 
+def ar_finger(kontakt: Kontakt, nu: float, nere: bool, lyft: float | None, tidiga: dict[int, bool]) -> bool:
+    """Sant när ett finger släpper skärmen. Handflatan räknas inte: den började medan pennan var nere eller strax
+    efter lyftet, är stor eller märks av skärmen som handflata. Kontaktens början noteras i tidiga."""
+    if not kontakt.slut:
+        tidiga[kontakt.slot] = nere or (lyft is not None and nu - lyft < BERORING_MARGINAL_S)
+        return False
+    tidig = tidiga.pop(kontakt.slot, False)
+    return not (tidig or kontakt.handflata or kontakt.storlek >= HANDFLATA_STORLEK)
+
+
+class Avbrottsvakt:
+    """Avgör om en beröring medan Claude svarar kan ha öppnat en meny. Då kommer svaret som PDF.
+
+    Klassningen är densamma som i Vakt, så en vilande handflata avbryter inte. Claudes eget bläck syns också i
+    pennströmmen, så pennans lyft räknas bara utanför svaret. Strömmarna läses i egna trådar, därav låset."""
+
+    def __init__(self):
+        self._las = threading.Lock()
+        self._penntolk = Penntolk()
+        self._beroringstolk = Beroringstolk()
+        self._tidiga: dict[int, bool] = {}
+        self._nere = False
+        self._lyft: float | None = None
+        self._svarar = False
+
+    def svarar(self, ja: bool) -> None:
+        with self._las:
+            self._svarar = ja
+
+    def penna(self, data: bytes, nu: float) -> None:
+        with self._las:
+            for lage in self._penntolk.mata(data):
+                if self._svarar:
+                    continue
+                if self._nere and not lage.nere:
+                    self._lyft = nu
+                self._nere = lage.nere
+
+    def beroring(self, data: bytes, nu: float) -> bool:
+        with self._las:
+            fingrar = [ar_finger(k, nu, self._nere, self._lyft, self._tidiga) for k in self._beroringstolk.mata(data)]
+        return any(fingrar)
+
+
 class Vakt:
     """Avgör när du tystnat. Allt körs i huvudtråden, i den ordning händelserna kom."""
 
@@ -114,6 +160,8 @@ class Vakt:
         self._nara = False
         self._lyft: float | None = None
         self._borta: float | None = None
+        self._beroringstolk = Beroringstolk()
+        self._tidiga: dict[int, bool] = {}
         self.botten = 0.0
 
     def penna(self, lage: Pennlage, nu: float) -> None:
@@ -155,12 +203,21 @@ class Vakt:
             self.botten = 0.0
         self._bok_oppen = oppen
 
-    def beroring(self, nu: float) -> None:
-        """Ett finger på skärmen betyder sidbyte eller meny. Handflatan släpper strax efter strecket.
+    def beroring(self, nu: float, data: bytes = b"") -> None:
+        """Ett finger på skärmen betyder sidbyte eller meny. Handflatan som vilar medan du skriver betyder ingenting.
 
-        Pausen skickar aldrig en parkerad fråga. Bara rutan PDF i menyn tar fram den, och nästa streck släpper den."""
-        if self._nere or (self._lyft is not None and nu - self._lyft < BERORING_MARGINAL_S):
-            return
+        Utan data räknas beröringen som en kort kontakt just nu. Med skärmens poster avgörs varje kontakt när den
+        släpper, så att en handflata som ligger kvar i pausen aldrig rensar frågan (mätt 8/11)."""
+        kontakter = self._beroringstolk.mata(data) if data else [Kontakt(-1, False), Kontakt(-1, True)]
+        for kontakt in kontakter:
+            self._kontakt(kontakt, nu)
+
+    def _kontakt(self, kontakt: Kontakt, nu: float) -> None:
+        if ar_finger(kontakt, nu, self._nere, self._lyft, self._tidiga):
+            self._parkera()
+
+    def _parkera(self) -> None:
+        """Pausen skickar aldrig en parkerad fråga. Bara rutan PDF i menyn tar fram den, och nästa streck släpper den."""
         if self._drag:
             self._parkerad = self._drag
         self._drag = []
@@ -348,7 +405,7 @@ class Riddle:
               fortsatter: Callable[[], bool] = lambda: False, som_pdf: bool = False) -> str:
         """Svarar på en fråga. Handskrift lämnar datorn bara när boken bevisligen är öppen.
 
-        Rör någon skärmen medan Claude tänker, eller kom frågan via rutan PDF, kan en meny stå öppen. Pennan får
+        Rör ett finger skärmen medan Claude tänker, eller kom frågan via rutan PDF, kan en meny stå öppen. Pennan får
         aldrig skriva i systemets meny, så svaret kommer då som PDF."""
         if not self.oppen():
             return "fel bok"
@@ -475,7 +532,7 @@ def _hantera(handelse: tuple[str, bytes], tolk: Penntolk, vakt: Vakt, nu: float)
         for lage in tolk.mata(data):
             vakt.penna(lage, nu)
     elif namn == "beroring":
-        vakt.beroring(nu)
+        vakt.beroring(nu, data)
     elif namn == "bok":
         vakt.bok(bool(data))
     elif namn == "knapp":
@@ -499,14 +556,18 @@ def _tom_kon(koa: queue.Queue, tolk: Penntolk, vakt: Vakt) -> bool:
 def lyssna(riddle: Riddle, adress: str, nyckel: str, demon: bool = False) -> int:
     koa: queue.Queue = queue.Queue()
     avbrott, penna_rord = threading.Event(), threading.Event()
-    lutning = Lutningsvakt()
+    lutning, avbrottsvakt = Lutningsvakt(), Avbrottsvakt()
 
     def vid_penna(data: bytes) -> None:
         penna_rord.set()
+        avbrottsvakt.penna(data, time.monotonic())
         if lutning.mata(data):
             avbrott.set()
 
-    vid_beroring = lambda _: avbrott.set()  # noqa: E731
+    def vid_beroring(data: bytes) -> None:
+        if avbrottsvakt.beroring(data, time.monotonic()):
+            avbrott.set()
+
     if demon:
         threading.Thread(target=matning, args=(demonstrom(adress, nyckel), riddle.bok_id, koa, vid_penna, vid_beroring),
                          daemon=True).start()
@@ -527,6 +588,7 @@ def lyssna(riddle: Riddle, adress: str, nyckel: str, demon: bool = False) -> int
         if drag:
             avbrott.clear()
             penna_rord.clear()
+            avbrottsvakt.svarar(True)
             status = ""
             try:
                 status = riddle.svara(drag, vakt, avbrott.is_set, penna_rord.is_set, som_pdf=vakt.via_knapp)
@@ -537,6 +599,7 @@ def lyssna(riddle: Riddle, adress: str, nyckel: str, demon: bool = False) -> int
                 vakt.lagg_tillbaka(drag, time.monotonic())
             elif not _tom_kon(koa, tolk, vakt):
                 return 1
+            avbrottsvakt.svarar(False)  # Efter _tom_kon, så att ekot av eget bläck inte räknas som ett lyft.
 
 
 def _rita_marken(penna: Pennskrivare, punkter: tuple) -> None:
