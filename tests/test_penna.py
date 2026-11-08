@@ -17,6 +17,7 @@ from remarkable_mcp.penna import (
     EV_KEY,
     EV_SYN,
     HANDELSE,
+    MAX_TRYCK,
     MAX_X,
     MAX_Y,
     Kalibrering,
@@ -241,3 +242,11 @@ def test_drag_utanfor_ytan_nekas(punkt):
 
 def test_tomt_drag_ger_inget():
     assert drag_som_paket([]) == []
+
+
+def test_draget_trycker_nastan_fullt():
+    """Mätt 8/11: Riddles drag hade tryck 126–198 av 255 och blev tunna. Simons egna låg på 190–228."""
+    tolk = Penntolk()
+    lagen = tolk.mata(b"".join(drag_som_paket([(10, 20), (30, 40), (50, 60)])))
+    tryck = [l.tryck for l in lagen if l.nere]
+    assert tryck and min(tryck) >= 0.95 * MAX_TRYCK
