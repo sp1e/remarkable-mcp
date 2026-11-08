@@ -71,7 +71,9 @@ på plattan, och kräver Go på datorn. Ingen tjänst installeras och rot-partit
   aldrig skriva i den. Rutan kräver Xovi (se nedan). Utan Xovi går samma signal att ge med `touch /run/ab13-fraga` över
   SSH.
 - Rör du skärmen medan Claude tänker kommer svaret som PDF, eftersom pennan aldrig skriver medan någon rör skärmen.
-- Riddle svarar på frågans språk, svenska eller engelska, med svenska när språket inte går att avgöra. Handstilen är
+- Riddle svarar alltid på brittisk engelska, också på en fråga på svenska, i rollen som Tom Riddles dagbok i
+  Hemligheternas kammare: artig, vältalig och nyfiken på den som skriver. Rollen styr tonen. Fakta och råd ska stämma,
+  dagboken ber aldrig om lösenord eller hemligheter och svarar sant på en allvarlig fråga om den är en AI. Handstilen är
   Hershey scriptc lutad framåt, en skrivstil med dubbla nedstreck.
 
 Demonen läser indataenheterna och skriver aldrig till dem. Riddle utan `--demon` använder vägen med två `cat`-processer.

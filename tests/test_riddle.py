@@ -16,6 +16,7 @@ from remarkable_mcp.riddle import (
     PAUS_S,
     Riddle,
     SYSTEM,
+    SKISS_MISSLYCKAD,
     SYSTEM_PDF,
     Svarsfel,
     Vakt,
@@ -563,12 +564,34 @@ def test_system_beskriver_ritformatet():
 
 
 @pytest.mark.parametrize("system", [SYSTEM, SYSTEM_PDF], ids=["bok", "pdf"])
-def test_svaret_foljer_fragans_sprak(system):
-    """Simon 8/11: en fråga på engelska ska få svar på engelska. Svenska är reserv när språket inte går att avgöra."""
-    assert system.count("på svenska") == 1
-    assert "samma språk som" in system
-    assert "engelska" in system
-    assert "Går språket inte att avgöra: svara på svenska." in system
+def test_svaret_ar_alltid_pa_brittisk_engelska(system):
+    """Simon 8/11 (senare samma dag): Riddle svarar alltid på brittisk engelska, också på en fråga på svenska."""
+    assert "Svara alltid på brittisk engelska" in system
+    assert "också när handskriften är på svenska" in system
+    assert "samma språk som" not in system
+    assert "svara på svenska" not in system
+
+
+@pytest.mark.parametrize("system", [SYSTEM, SYSTEM_PDF], ids=["bok", "pdf"])
+def test_riddle_skriver_som_dagboken_i_boken(system):
+    """Simon 8/11: Riddle ska spegla Tom Riddles dagbok i Hemligheternas kammare så långt det går."""
+    assert "Tom Marvolo Riddle" in system
+    assert "1943" in system
+    assert "artig, lugn och vältalig" in system
+    assert "presentera dig som Tom Riddle" in system
+
+
+@pytest.mark.parametrize("system", [SYSTEM, SYSTEM_PDF], ids=["bok", "pdf"])
+def test_rollen_andrar_aldrig_sakinnehallet(system):
+    """Bokens Riddle manipulerar skribenten. Dagboken lånar bara tonen: fakta stämmer och den ber aldrig om hemligheter."""
+    assert "Rollen gäller tonen och aldrig sakinnehållet" in system
+    assert "aldrig efter lösenord" in system
+    assert "Claude i Riddles roll" in system
+
+
+def test_misslyckad_skiss_meddelas_pa_engelska():
+    """Meddelandet hamnar i svaret på sidan och ska ha samma språk som svaret."""
+    assert SKISS_MISSLYCKAD == "I could not draw the sketch."
 
 
 def test_rutnatet_finns_bara_i_bilden_till_claude():
