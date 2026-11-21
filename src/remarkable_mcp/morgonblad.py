@@ -455,7 +455,9 @@ def hamta_https(url: str) -> bytes:
     """Felen härifrån kan innehålla adressen. Den som anropar får bara logga feltypen."""
     if not url.lower().startswith("https://"):
         raise ValueError("Bara https hämtas.")
-    with urllib.request.urlopen(url, timeout=30) as svar:
+    # Cloudflare nekar urllibs standardnamn Python-urllib med 403 (sp1e-flödet, mätt 21/11).
+    begaran = urllib.request.Request(url, headers={"User-Agent": "remarkable-mcp/1.0"})
+    with urllib.request.urlopen(begaran, timeout=30) as svar:
         return svar.read(MAX_SVAR)
 
 

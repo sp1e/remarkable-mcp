@@ -302,3 +302,30 @@ def test_trasigt_vadersvar_ger_blad_utan_vader(miljo, monkeypatch):
     kallor = Kallor(vader={"error": True})
     ut = kor_med(kallor, miljo, monkeypatch)
     assert "Väder" not in ut and kallor.fil.is_file()
+
+
+def test_hamtningen_skickar_egen_user_agent(monkeypatch):
+    """Fångar 403: Cloudflare (sp1e-flödet) nekar urllibs standardnamn Python-urllib."""
+    import urllib.request
+
+    from remarkable_mcp import morgonblad
+
+    skickat = {}
+
+    class Svar:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n):
+            return b"BEGIN:VCALENDAR"
+
+    def urlopen(begaran, timeout):
+        skickat["ua"] = begaran.get_header("User-agent")
+        return Svar()
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    morgonblad.hamta_https("https://example.org/k.ics")
+    assert skickat["ua"] and not skickat["ua"].startswith("Python-urllib")
