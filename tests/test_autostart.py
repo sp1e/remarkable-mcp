@@ -191,5 +191,5 @@ def test_del_av_en_version_racker_inte(tmp_path):
 
 def test_godkannandet_kraver_att_xovi_kor_stabilt_just_nu():
     from remarkable_mcp.autostart import GODKANN, PROVADE
-    assert "xovi\.so" in GODKANN and "NRestarts" in GODKANN and "is-active" in GODKANN
+    assert "xovi\\.so" in GODKANN and "NRestarts" in GODKANN and "is-active" in GODKANN
     assert GODKANN.index("exit 1") < GODKANN.index(f">> {PROVADE}")

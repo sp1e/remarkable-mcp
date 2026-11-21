@@ -11,12 +11,14 @@ from pathlib import Path
 from PIL import Image
 
 from remarkable_mcp.animering import animerad_svg, tider_for_strecken
+from remarkable_mcp.film import som_gif, som_mp4
 from remarkable_mcp.katalog import (Dokument, Katalog, bygg_katalog, dokument_i_sparrad_mapp, pdf_sida,
                                     saknade_sparrar, sidor_i_ordning)
 from remarkable_mcp.lager import Textlager
 from remarkable_mcp.pdfsidor import pdfsida
 from remarkable_mcp.penna import las_kalibrering
 from remarkable_mcp.platta import SKARM_BREDD, SKARM_HOJD, UPP_OCH_NED, Platta
+from remarkable_mcp.rensvg import ren_svg
 from remarkable_mcp.rendering import Bakgrund, OlasbarSida, Sidbild, Streck, las_streck, rendera
 from remarkable_mcp.tidsmaskin import DATUM, MAX_ARKIV_KB, Arkiv, Tidsmaskin
 
@@ -179,6 +181,28 @@ class Anteckningar:
         fil = self._data / "animationer" / f"{dokument_id}_{nummer}.svg"
         fil.parent.mkdir(parents=True, exist_ok=True)
         fil.write_text(animerad_svg(streck, sekunder, self._tider(dokument_id, streck)), encoding="utf-8")
+        return fil
+
+    def film(self, dokument_id: str, nummer: int, format_: str, sekunder: float) -> Path:
+        """Skriver sidan som film i datamappen och ger filens sökväg."""
+        if format_ not in ("mp4", "gif"):
+            raise Nekad("Formatet ska vara mp4 eller gif.")
+        streck = self.streck(dokument_id, nummer)
+        if not streck:
+            raise Nekad("Sidan har inga streck att filma.")
+        fil = self._data / "filmer" / f"{dokument_id}_{nummer}.{format_}"
+        fil.parent.mkdir(parents=True, exist_ok=True)
+        (som_mp4 if format_ == "mp4" else som_gif)(streck, fil, sekunder)
+        return fil
+
+    def ren_svg(self, dokument_id: str, nummer: int) -> Path:
+        """Skriver sidan som SVG med uträtade former i datamappen och ger filens sökväg."""
+        streck = self.streck(dokument_id, nummer)
+        if not streck:
+            raise Nekad("Sidan har inga streck att exportera.")
+        fil = self._data / "svg" / f"{dokument_id}_{nummer}.svg"
+        fil.parent.mkdir(parents=True, exist_ok=True)
+        fil.write_bytes(ren_svg(streck).encode("utf-8"))
         return fil
 
     def _tider(self, dokument_id: str, streck: list[Streck]) -> list[tuple[int, int]] | None:
