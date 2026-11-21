@@ -279,7 +279,43 @@ func TestOkandaNamnGerPlattansEnheter(t *testing.T) {
 }
 
 func TestVersionsradenVisarNamnsokningen(t *testing.T) {
-	if got := versionsrad(); got != "ab13 2" {
-		t.Fatalf("versionsrad() = %q, vill ha \"ab13 2\"", got)
+	if got := versionsrad(); got != "ab13 3" {
+		t.Fatalf("versionsrad() = %q, vill ha \"ab13 3\"", got)
+	}
+}
+
+// Pennlåset får aldrig bli kvar: tystnar pennan släpper demonen den genom att avsluta.
+func TestVilaAvslutarNarPennanTystnat(t *testing.T) {
+	ingen := filepath.Join(t.TempDir(), "ingen")
+	penna, _ := io.Pipe()
+	kallor := map[byte]io.Reader{typPenna: penna}
+	start := time.Now()
+	err := lyssnaMedVila(io.Discard, kallor, ingen, func() string { return "" }, 10*time.Millisecond, 5*time.Second,
+		80*time.Millisecond)
+	if err != nil || time.Since(start) > 2*time.Second {
+		t.Fatalf("err = %v efter %v", err, time.Since(start))
+	}
+}
+
+func TestPennanHallerLasetVidLiv(t *testing.T) {
+	ingen := filepath.Join(t.TempDir(), "ingen")
+	las, skriv := io.Pipe()
+	go func() {
+		for i := 0; i < 20; i++ {
+			skriv.Write([]byte("x"))
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	start := time.Now()
+	lyssnaMedVila(io.Discard, map[byte]io.Reader{typPenna: las}, ingen, func() string { return "" },
+		10*time.Millisecond, 5*time.Second, 150*time.Millisecond)
+	if time.Since(start) < 400*time.Millisecond {
+		t.Fatalf("avslutade efter %v trots att pennan rörde sig", time.Since(start))
+	}
+}
+
+func TestGrabArEvdevsIoctl(t *testing.T) {
+	if eviocgrab != 0x40044590 {
+		t.Fatalf("eviocgrab = %#x", eviocgrab)
 	}
 }

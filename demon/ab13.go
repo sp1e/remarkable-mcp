@@ -1,4 +1,5 @@
 // ab13 körs på platten. Den läser pennan, beröringen och appens logg och skriver aldrig till en indataenhet.
+// Med --grab tar den pennan och beröringen ensam, så att plattans app inte ritar medan datorn målar.
 //
 // lyssna: en enda uppkoppling till datorn. Ett skrivfel avslutar programmet, så att inget blir kvar när ssh försvinner.
 // pennlogg: dragens riktiga tider, bara i tillåtna dokument. Allt som inte bevisligen är tillåtet loggas inte.
@@ -47,6 +48,8 @@ const (
 	lasetsTid    = 60 * time.Second
 	fornya       = 30 * time.Second
 	standardTak  = 8 * 3600
+	standardVila = 600 // Sekunder utan penna innan ett pennlås släpps.
+	eviocgrab    = 0x40044590
 )
 
 const uuid = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
@@ -253,6 +256,8 @@ func korLyssna(argument []string) error {
 	val := flag.NewFlagSet("lyssna", flag.ExitOnError)
 	tak := val.Int("tak-s", standardTak, "avslutar efter så många sekunder")
 	vaken := val.Bool("vaken", false, "håller platten vaken under sessionen")
+	grab := val.Bool("grab", false, "tar pennan och beröringen ensam; plattans app ser dem inte")
+	vila := val.Int("vila-s", standardVila, "med --grab: avslutar när pennan varit tyst så länge")
 	if err := val.Parse(argument); err != nil {
 		return err
 	}
@@ -263,7 +268,16 @@ func korLyssna(argument []string) error {
 		if err != nil {
 			return err
 		}
+		if *grab {
+			if err := greppa(fil); err != nil {
+				return fmt.Errorf("kunde inte låsa %s: %w", enhet, err)
+			}
+		}
 		kallor[typ] = fil
+	}
+	if *grab {
+		return lyssnaMedVila(os.Stdout, kallor, knappfil, lasBok, bevaka, time.Duration(*tak)*time.Second,
+			time.Duration(*vila)*time.Second)
 	}
 	if *vaken {
 		go hallVaken()
@@ -294,6 +308,12 @@ func hittaEnheter(sys string) (penna, beroring string) {
 
 // lyssna skickar ramar till datorn tills taket nås, en enhet stängs eller skrivningen misslyckas.
 func lyssna(ut io.Writer, kallor map[byte]io.Reader, knapp string, bok func() string, intervall, tak time.Duration) error {
+	return lyssnaMedVila(ut, kallor, knapp, bok, intervall, tak, 0)
+}
+
+// lyssnaMedVila avslutar också när pennan varit tyst i vila. Noll betyder ingen sådan gräns.
+func lyssnaMedVila(ut io.Writer, kallor map[byte]io.Reader, knapp string, bok func() string, intervall, tak,
+	vila time.Duration) error {
 	ramar := make(chan ram, 256)
 	stangd := make(chan byte, len(kallor))
 	for typ, kalla := range kallor {
@@ -312,9 +332,19 @@ func lyssna(ut io.Writer, kallor map[byte]io.Reader, knapp string, bok func() st
 		}
 	}()
 	slut := time.After(tak)
+	senastPenna := time.Now()
+	koll := time.NewTicker(intervall)
+	defer koll.Stop()
 	for {
 		select {
+		case <-koll.C:
+			if vila > 0 && time.Since(senastPenna) > vila {
+				return nil
+			}
 		case r := <-ramar:
+			if r.typ == typPenna {
+				senastPenna = time.Now()
+			}
 			if _, err := ut.Write(r.bytes()); err != nil {
 				return err
 			}
@@ -382,7 +412,7 @@ func korPennlogg(argument []string) error {
 }
 
 // version 2 hittar pennan och beröringen efter namn. remarkable-redo kräver minst den.
-const version = 2
+const version = 3
 
 func versionsrad() string {
 	return fmt.Sprintf("ab13 %d", version)

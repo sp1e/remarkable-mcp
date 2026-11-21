@@ -1,7 +1,7 @@
 """remarkable-redo: kontrollerar steg 1–3 i plattprovet innan du skriver i Riddle.
 
 1. Xovi är laddat i plattans app och knappens fil är samma version som xovi/fragaClaude.qmd i repot.
-2. Demonen på plattan är version 2 eller senare, alltså den som hittar pennan och beröringen efter namn.
+2. Demonen på plattan är version 3 eller senare, alltså den som har pennlåset.
 3. remarkable-riddle --demon är igång, vilket syns på plattan som en process `ab13 lyssna`.
 
 Skriptet läser bara. För varje steg skriver det OK, eller vad som saknas och vilket kommando som rättar det.
@@ -23,7 +23,7 @@ from remarkable_mcp.server import ssh_nyckel, vard
 XOVI = "/home/root/xovi"
 KNAPP = f"{XOVI}/exthome/qt-resource-rebuilder/fragaClaude.qmd"
 QMD = Path(__file__).resolve().parents[2] / "xovi" / "fragaClaude.qmd"
-DEMON_VERSION = 2
+DEMON_VERSION = 3
 FAKTA = f"""p=$(pidof xochitl | cut -d' ' -f1)
 [ -n "$p" ] && echo "preload=$(tr '\\0' '\\n' < /proc/$p/environ | grep '^LD_PRELOAD=' | cut -d= -f2-)"
 [ -x {XOVI}/start ] && echo start=ja
@@ -114,11 +114,11 @@ def kontrollera_demon(fakta: Fakta) -> Steg:
     delar = rad.split()
     version = int(delar[1]) if len(delar) == 2 and delar[0] == "ab13" and delar[1].isdigit() else 0
     if version < DEMON_VERSION:
-        besked = f"Demonen på plattan är äldre än version {DEMON_VERSION} och saknar namnsökningen."
+        besked = f"Demonen på plattan är äldre än version {DEMON_VERSION} och saknar pennlåset."
         if _lyssnar(fakta):
             besked += f" Den gamla demonen lyssnar just nu: starta om {RIDDLE} efter installationen."
         return Steg(2, "demonen", False, besked, INSTALLERA)
-    return Steg(2, "demonen", True, f"Demonen är version {version}, med namnsökningen.")
+    return Steg(2, "demonen", True, f"Demonen är version {version}, med pennlåset.")
 
 
 def kontrollera_riddle(fakta: Fakta) -> Steg:
