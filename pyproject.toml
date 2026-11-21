@@ -10,6 +10,7 @@ dependencies = [
     "pypdfium2>=5.15.0",
     "hershey-fonts>=2.1.0",
     "chess>=1.11",
+    "tzdata>=2025.1",
 ]
 
 [project.scripts]
@@ -26,6 +27,8 @@ remarkable-panel = "remarkable_mcp.panel:main"
 remarkable-emulator = "remarkable_mcp.emulator:main"
 remarkable-redo = "remarkable_mcp.redo:main"
 remarkable-backup = "remarkable_mcp.backup:main"
+remarkable-morgonblad = "remarkable_mcp.morgonblad:main"
+remarkable-markdown = "remarkable_mcp.markdownarkiv:main"
 remarkable-xovi-autostart = "remarkable_mcp.autostart:main"
 
 [dependency-groups]
