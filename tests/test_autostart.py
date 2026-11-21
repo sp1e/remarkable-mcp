@@ -162,3 +162,34 @@ def test_ta_bort_tar_enheten_ur_rotfilsystemet_och_lamnar_det_skrivskyddat():
 
 def test_slapp_tar_bort_sparren_och_forsoket():
     assert SLAPP == "rm -f /home/root/xovi/ingen-autostart /home/root/xovi/autostart-forsok"
+
+
+@behover_bash
+def test_version_som_godkants_pa_plattan_startar_xovi(tmp_path):
+    """OS-vakten: efter ett nytt OS räcker det att godkänna versionen. Skriptet behöver inte bytas."""
+    (tmp_path / "xovi").mkdir()
+    (tmp_path / "xovi" / "provade").write_bytes(b"3.30.0.108\n")
+    _, logg, _ = _kor(tmp_path, version="3.30.0.108")
+    assert "start" in logg.splitlines()
+
+
+@behover_bash
+def test_version_utanfor_listan_startar_inte(tmp_path):
+    (tmp_path / "xovi").mkdir()
+    (tmp_path / "xovi" / "provade").write_bytes(b"3.30.0.108\n")
+    _, logg, _ = _kor(tmp_path, version="3.31.0.1")
+    assert "start" not in logg.splitlines()
+
+
+@behover_bash
+def test_del_av_en_version_racker_inte(tmp_path):
+    (tmp_path / "xovi").mkdir()
+    (tmp_path / "xovi" / "provade").write_bytes(b"3.30.0.108\n")
+    _, logg, _ = _kor(tmp_path, version="3.30.0.1")
+    assert "start" not in logg.splitlines()
+
+
+def test_godkannandet_kraver_att_xovi_kor_stabilt_just_nu():
+    from remarkable_mcp.autostart import GODKANN, PROVADE
+    assert "xovi\.so" in GODKANN and "NRestarts" in GODKANN and "is-active" in GODKANN
+    assert GODKANN.index("exit 1") < GODKANN.index(f">> {PROVADE}")
