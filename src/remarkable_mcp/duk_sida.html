@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="sv">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Färgduken</title>
+<style>
+:root { color-scheme: light dark; --yta: #ecebe6; --rad: #f8f7f3; --text: #222; --kant: #0003; --papper: #fff; }
+@media (prefers-color-scheme: dark) {
+  :root { --yta: #17171a; --rad: #242428; --text: #eee; --kant: #fff3; }
+}
+body.morkt { --papper: #1b1b1e; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; display: flex; flex-direction: column; background: var(--yta); color: var(--text);
+       font: 15px system-ui, sans-serif; overflow: hidden; }
+#rad { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .75rem;
+       background: var(--rad); border-bottom: 1px solid var(--kant); z-index: 1; }
+#rad button, #rad a { font: inherit; color: inherit; background: transparent; border: 1px solid var(--kant);
+                      border-radius: 6px; padding: .3rem .6rem; text-decoration: none; cursor: pointer; }
+#rad button:hover, #rad a:hover { background: #8882; }
+#rad button:focus-visible, #rad a:focus-visible, #rad input:focus-visible { outline: 2px solid #1d5fd1;
+                                                                             outline-offset: 2px; }
+#rad label { display: flex; align-items: center; gap: .35rem; }
+#farg { width: 2.2rem; height: 2rem; padding: 0; border: 1px solid var(--kant); border-radius: 6px;
+        background: none; }
+#snabb { display: flex; gap: .25rem; }
+#snabb button { width: 1.6rem; height: 1.6rem; padding: 0; border-radius: 50%; }
+#snabb button[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
+#bredd { width: 7rem; }
+#besked { margin-left: auto; min-height: 1.3em; }
+#yta { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: .75rem;
+       overflow: hidden; touch-action: none; cursor: grab; }
+#blad { position: relative; height: 100%; max-width: 100%; aspect-ratio: 1404 / 1872; background: var(--papper);
+        box-shadow: 0 0 0 1px var(--kant), 0 4px 18px #0003; transform-origin: center; }
+#blad img, #blad canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#bakgrund { opacity: .25; }
+body.morkt #bakgrund { filter: invert(1); }
+#bakgrund:not([src]) { display: none; }
+</style>
+<div id="rad" role="toolbar" aria-label="Verktyg">
+  <label>Färg <input id="farg" type="color" value="#1a1a1a"></label>
+  <div id="snabb" role="group" aria-label="Snabbfärger"></div>
+  <label>Bredd <input id="bredd" type="range" min="1" max="40" step="1" value="8"> <span id="breddtal">8</span></label>
+  <button id="angra" type="button" title="Ctrl+Z">Ångra</button>
+  <button id="gor-om" type="button" title="Ctrl+Y">Gör om</button>
+  <button id="rensa" type="button">Rensa</button>
+  <label><input id="claude" type="checkbox" checked> Claudes lager</label>
+  <button id="rensa-claude" type="button">Rensa Claudes lager</button>
+  <button id="papper" type="button">Mörkt papper</button>
+  <button id="vy" type="button">Återställ vyn</button>
+  <a href="/export.png" download="fargduk.png">Spara PNG</a>
+  <a href="/export.svg" download="fargduk.svg">Spara SVG</a>
+  <span id="besked" role="status">Väntar på plattan</span>
+</div>
+<div id="yta">
+  <div id="blad">
+    <img id="bakgrund" alt="">
+    <canvas id="duk" aria-label="Det du ritar på plattan"></canvas>
+  </div>
+</div>
+<script>
+"use strict";
+const TOKEN = @TOKEN@, HUVUD = @HUVUD@, FARGER = @FARGER@, BREDD = @BREDD@, HOJD = @HOJD@;
+const SVART = FARGER[0][1], LJUST_BLACK = "#f2f2f2", LAGER = ["claude", "du"];
+const el = id => document.getElementById(id);
+const duk = el("duk"), blad = el("blad"), yta = el("yta"), besked = el("besked"), bakgrund = el("bakgrund");
+const penna = duk.getContext("2d");
+duk.width = BREDD;
+duk.height = HOJD;
+let drag = new Map(), synligt = {du: true, claude: true}, vy = {x: 0, y: 0, s: 1};
+let hamtar = false, hamtaIgen = false;
+
+function visad(farg) {
+  // Svart bläck syns inte på mörkt papper, så det ritas ljust där.
+  return document.body.classList.contains("morkt") && farg === SVART ? LJUST_BLACK : farg;
+}
+
+function stracka(d, a, b) {
+  penna.strokeStyle = visad(d.farg);
+  penna.lineCap = penna.lineJoin = "round";
+  penna.lineWidth = Math.max(1, d.bredd * (a[2] + b[2]) / 2);
+  penna.beginPath();
+  penna.moveTo(a[0] + BREDD / 2, a[1]);
+  penna.lineTo(b[0] + BREDD / 2, b[1]);
+  penna.stroke();
+}
+
+function ritaDrag(d) {
+  if (!synligt[d.lager]) return;
+  if (d.punkter.length === 1) stracka(d, d.punkter[0], d.punkter[0]);
+  for (let i = 1; i < d.punkter.length; i++) stracka(d, d.punkter[i - 1], d.punkter[i]);
+}
+
+function ritaOm() {
+  penna.clearRect(0, 0, BREDD, HOJD);
+  for (const lager of LAGER) {
+    for (const d of [...drag.values()].filter(d => d.lager === lager).sort((a, b) => a.id - b.id)) ritaDrag(d);
+  }
+}
+
+function visaFarg(farg) {
+  el("farg").value = farg;
+  for (const knapp of el("snabb").children) knapp.setAttribute("aria-pressed", String(knapp.dataset.farg === farg));
+}
+
+function visaBredd(bredd) {
+  el("bredd").value = bredd;
+  el("breddtal").textContent = Math.round(bredd);
+}
+
+function visaVy() {
+  blad.style.transform = `translate(${vy.x}px, ${vy.y}px) scale(${vy.s})`;
+}
+
+function andraVy(dx, dy, faktor) {
+  vy = {x: vy.x + dx, y: vy.y + dy, s: Math.min(8, Math.max(0.25, vy.s * faktor))};
+  visaVy();
+}
+
+async function hamtaBakgrund() {
+  // En hämtning i taget. Plattans skärm läses över SSH och tar en stund.
+  if (hamtar) { hamtaIgen = true; return; }
+  hamtar = true;
+  try {
+    const svar = await fetch("/bakgrund.png?" + Date.now(), {cache: "no-store"});
+    if (svar.status === 200) {
+      const gammal = bakgrund.src;
+      bakgrund.src = URL.createObjectURL(await svar.blob());
+      if (gammal) URL.revokeObjectURL(gammal);
+    }
+  } catch (fel) {
+    console.warn("Bakgrunden gick inte att hämta", fel);
+  }
+  hamtar = false;
+  if (hamtaIgen) { hamtaIgen = false; hamtaBakgrund(); }
+}
+
+const VID = {
+  lage(h) {
+    drag = new Map(h.drag.map(d => [d.id, d]));
+    synligt = h.lager;
+    el("claude").checked = synligt.claude;
+    visaFarg(h.farg);
+    visaBredd(h.bredd);
+    besked.textContent = h.sedd ? (h.sudd ? "Sudd" : "") : "Väntar på plattan";
+    ritaOm();
+    hamtaBakgrund();
+  },
+  kontakt() { besked.textContent = ""; },
+  tappad() { besked.textContent = "Väntar på plattan"; },
+  start(h) { drag.set(h.drag.id, h.drag); ritaDrag(h.drag); besked.textContent = ""; },
+  punkt(h) {
+    const d = drag.get(h.id);
+    if (!d) return;
+    d.punkter.push(h.punkt);
+    if (synligt[d.lager]) stracka(d, d.punkter[d.punkter.length - 2], h.punkt);
+  },
+  slut() { hamtaBakgrund(); },
+  bort(h) { for (const id of h.id) drag.delete(id); ritaOm(); hamtaBakgrund(); },
+  ater(h) { for (const d of h.drag) drag.set(d.id, d); ritaOm(); },
+  farg(h) { visaFarg(h.farg); besked.textContent = ""; },
+  bredd(h) { visaBredd(h.bredd); },
+  sudd(h) { besked.textContent = h.pa ? "Sudd" : ""; },
+  lager(h) { synligt[h.lager] = h.synligt; el("claude").checked = synligt.claude; ritaOm(); },
+  vy(h) { andraVy(h.dx * blad.clientWidth / BREDD, h.dy * blad.clientWidth / BREDD, h.faktor); },
+};
+
+function lyssna() {
+  const kalla = new EventSource("/handelser");
+  kalla.onmessage = post => {
+    const h = JSON.parse(post.data);
+    if (VID[h.typ]) VID[h.typ](h);
+  };
+  kalla.onerror = () => { besked.textContent = "Tappade kontakten"; };
+}
+
+async function skicka(vag, kropp) {
+  try {
+    const svar = await fetch(vag, {method: "POST", headers: {[HUVUD]: TOKEN, "Content-Type": "application/json"},
+                                   body: JSON.stringify(kropp || {})});
+    if (!svar.ok) besked.textContent = await svar.text();
+  } catch {
+    besked.textContent = "Tappade kontakten";
+  }
+}
+
+for (const [namn, kod] of FARGER) {
+  const knapp = document.createElement("button");
+  knapp.type = "button";
+  knapp.title = namn;
+  knapp.setAttribute("aria-label", namn);
+  knapp.setAttribute("aria-pressed", "false");
+  knapp.dataset.farg = kod;
+  knapp.style.background = kod;
+  knapp.onclick = () => skicka("/farg", {farg: kod});
+  el("snabb").append(knapp);
+}
+el("farg").onchange = handelse => skicka("/farg", {farg: handelse.target.value});
+el("bredd").oninput = handelse => { el("breddtal").textContent = handelse.target.value; };
+el("bredd").onchange = handelse => skicka("/bredd", {bredd: Number(handelse.target.value)});
+el("angra").onclick = () => skicka("/angra");
+el("gor-om").onclick = () => skicka("/gor-om");
+el("rensa").onclick = () => skicka("/rensa", {lager: "du"});
+el("rensa-claude").onclick = () => skicka("/rensa", {lager: "claude"});
+el("claude").onchange = handelse => skicka("/lager", {lager: "claude", synligt: handelse.target.checked});
+el("vy").onclick = () => { vy = {x: 0, y: 0, s: 1}; visaVy(); };
+el("papper").onclick = () => {
+  const morkt = document.body.classList.toggle("morkt");
+  el("papper").textContent = morkt ? "Ljust papper" : "Mörkt papper";
+  ritaOm();
+};
+
+document.addEventListener("keydown", handelse => {
+  if (!handelse.ctrlKey && !handelse.metaKey) return;
+  const tangent = handelse.key.toLowerCase();
+  if (tangent === "z" && !handelse.shiftKey) skicka("/angra");
+  else if (tangent === "y" || tangent === "z") skicka("/gor-om");
+  else return;
+  handelse.preventDefault();
+});
+
+yta.addEventListener("wheel", handelse => {
+  handelse.preventDefault();
+  andraVy(0, 0, handelse.deltaY < 0 ? 1.1 : 1 / 1.1);
+}, {passive: false});
+yta.addEventListener("pointerdown", handelse => { yta.setPointerCapture(handelse.pointerId); });
+yta.addEventListener("pointermove", handelse => {
+  if (handelse.buttons & 1) andraVy(handelse.movementX, handelse.movementY, 1);
+});
+
+if (matchMedia("(prefers-color-scheme: dark)").matches) el("papper").click();
+lyssna();
+</script>
+</html>

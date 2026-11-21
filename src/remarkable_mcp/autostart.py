@@ -24,6 +24,7 @@ PROVAD = "3.29.1.0"
 XOVI = "/home/root/xovi"
 SKRIPT_PLATTA = f"{XOVI}/ab13-autostart.sh"
 SPARR = f"{XOVI}/ingen-autostart"
+PROVADE = f"{XOVI}/provade"
 FORSOK = f"{XOVI}/autostart-forsok"
 ROT = "/tmp/ab13rot"
 NAMN = "ab13-xovi.service"
@@ -54,7 +55,13 @@ STATUS = (f"mkdir -p {ROT}; mount --bind / {ROT}; [ -f {SYSTEM}/{NAMN} ] && echo
           f"[ -f {SPARR} ] && echo \"sparr=$(head -n 1 {SPARR})\"; "
           f"grep ' / ' /proc/mounts | cut -d' ' -f4 | cut -d, -f1 | sed 's/^/rot=/'; "
           f"journalctl -b -u {NAMN} --no-pager -o cat 2>/dev/null | tail -n 5; exit 0")
-ROT_SKRIVSKYDDAT = "grep ' / ' /proc/mounts | cut -d' ' -f4 | cut -d, -f1"
+GODKANN = ("p=$(pidof xochitl | cut -d' ' -f1); "
+           "tr '\\0' '\\n' < /proc/$p/environ | grep -q '^LD_PRELOAD=.*xovi\\.so' && systemctl is-active -q xochitl && "
+           "[ \"$(systemctl show -p NRestarts --value xochitl)\" = 0 ] || { echo 'Xovi kör inte stabilt just nu.' >&2; "
+           "exit 1; }; v=$(. /etc/os-release; echo \"$IMG_VERSION\"); "
+           f"grep -qxF \"$v\" {PROVADE} 2>/dev/null || echo \"$v\" >> {PROVADE}; sync; echo \"$v\"")
+GODKANDA = f"cat {PROVADE} 2>/dev/null; exit 0"
+ROT_SKRIVSKYDDAT ="grep ' / ' /proc/mounts | cut -d' ' -f4 | cut -d, -f1"
 
 
 def _kor(adress: str, nyckel: str, kommando: str, indata: bytes = b"") -> str:
@@ -93,18 +100,22 @@ def main() -> int:
     for ut in (sys.stdout, sys.stderr):
         ut.reconfigure(encoding="utf-8")
     val = argparse.ArgumentParser(description="Låt plattan starta Xovi själv efter en omstart, med spärrar.")
-    val.add_argument("kommando", choices=["installera", "ta-bort", "status", "slapp"])
+    val.add_argument("kommando", choices=["installera", "ta-bort", "status", "slapp", "godkann"])
     argument = val.parse_args()
     miljo = os.environ
     try:
         adress, nyckel = vard(miljo), ssh_nyckel(miljo)
         if argument.kommando == "installera":
             print(installera(adress, nyckel).strip())
-            print(f"Klart. Plattan startar Xovi själv efter nästa omstart, bara på {PROVAD}. "
+            versioner = sorted({PROVAD, *_kor(adress, nyckel, GODKANDA).split()})
+            print(f"Klart. Plattan startar Xovi själv efter nästa omstart, bara på {', '.join(versioner)}. "
                   "Rotfilsystemet är skrivskyddat igen.")
         elif argument.kommando == "ta-bort":
             ta_bort(adress, nyckel)
             print("Autostarten är borttagen. Rotfilsystemet är skrivskyddat igen.")
+        elif argument.kommando == "godkann":
+            version = _kor(adress, nyckel, GODKANN).strip()
+            print(f"OS {version} är godkänt: Xovi kör stabilt på det, och autostarten släpper fram versionen.")
         elif argument.kommando == "status":
             print(_kor(adress, nyckel, STATUS).strip())
         else:

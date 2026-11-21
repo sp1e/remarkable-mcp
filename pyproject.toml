@@ -9,6 +9,8 @@ dependencies = [
     "pillow>=11",
     "pypdfium2>=5.15.0",
     "hershey-fonts>=2.1.0",
+    "chess>=1.11",
+    "tzdata>=2025.1",
 ]
 
 [project.scripts]
@@ -24,6 +26,12 @@ remarkable-viloskarm = "remarkable_mcp.viloskarm:main"
 remarkable-panel = "remarkable_mcp.panel:main"
 remarkable-emulator = "remarkable_mcp.emulator:main"
 remarkable-redo = "remarkable_mcp.redo:main"
+remarkable-backup = "remarkable_mcp.backup:main"
+remarkable-eink = "remarkable_mcp.eink:main"
+remarkable-transkribera = "remarkable_mcp.transkribering:main"
+remarkable-fargduk = "remarkable_mcp.duk:main"
+remarkable-morgonblad = "remarkable_mcp.morgonblad:main"
+remarkable-markdown = "remarkable_mcp.markdownarkiv:main"
 remarkable-xovi-autostart = "remarkable_mcp.autostart:main"
 
 [dependency-groups]

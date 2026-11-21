@@ -29,7 +29,8 @@ def test_verktygslistan(server):
     assert set(verktyg) == {"remarkable_lista", "remarkable_sok", "remarkable_sida",
                             "remarkable_nytt", "remarkable_spara_text", "remarkable_animera",
                             "remarkable_ladda_upp", "remarkable_historik", "remarkable_aterstall",
-                            "remarkable_skarm"}
+                            "remarkable_skarm", "remarkable_film", "remarkable_ren_svg",
+                            "remarkable_skicka_artikel", "remarkable_duk_rita", "remarkable_duk_bild"}
     for namn in ("remarkable_lista", "remarkable_sok", "remarkable_sida", "remarkable_nytt", "remarkable_historik",
                  "remarkable_skarm"):
         assert verktyg[namn].annotations.readOnlyHint is True
@@ -140,3 +141,34 @@ def test_wifi_kommer_efter_usb():
 
 def test_usb_webben_ligger_kvar_pa_usb_adressen():
     assert usb_vard({"REMARKABLE_WLAN_VARD": "192.168.1.50"}) == "10.11.99.1"
+
+
+def test_film_ger_gif_pa_datorn(server):
+    delar = anropa(server, "remarkable_film", dokument_id=FRI, sida=1, format="gif")
+    assert delar[0].text.endswith(".gif") and Path(delar[0].text).stat().st_size > 0
+
+
+def test_film_i_okant_format_nekas(server):
+    with pytest.raises(ToolError):
+        anropa(server, "remarkable_film", dokument_id=FRI, sida=1, format="avi")
+
+
+def test_ren_svg_ger_sokvag(server):
+    delar = anropa(server, "remarkable_ren_svg", dokument_id=FRI, sida=1)
+    assert Path(delar[0].text).read_bytes().startswith(b"<svg")
+
+
+def test_artikeln_hamnar_pa_plattan(tmp_path):
+    uppladdade = []
+    pdf = tmp_path / "utkorg" / "Artikel.pdf"
+    server = bygg_server(Anteckningar(FalskPlatta(), Textlager(tmp_path / "t.json"), {"Jobb"}, tmp_path),
+                         uppladdade.append, hamta_artikel=lambda url, utkorg: pdf)
+    delar = anropa(server, "remarkable_skicka_artikel", url="https://exempel.se/a")
+    assert uppladdade == [pdf] and "Artikel.pdf" in delar[0].text
+
+
+def test_sparrad_adress_ger_begripligt_fel(tmp_path):
+    server = bygg_server(Anteckningar(FalskPlatta(), Textlager(tmp_path / "t.json"), {"Jobb"}, tmp_path),
+                         lambda fil: None)
+    with pytest.raises(ToolError, match="lokal eller privat"):
+        anropa(server, "remarkable_skicka_artikel", url="http://127.0.0.1/x")

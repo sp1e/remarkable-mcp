@@ -74,10 +74,23 @@ def matning(block: Iterable[bytes], bok_id: str, koa: queue.Queue,
     koa.put(("slut", b""))
 
 
-def demonstrom(adress: str, nyckel: str, vaken: bool = True) -> Iterator[bytes]:
+def lyssnakommando(vaken: bool, grab: bool) -> str:
+    """Med grab tar demonen pennan ensam, och plattans app ritar inte. Demonen släpper låset när den dör."""
+    return f"{BIN} lyssna" + (" --vaken" if vaken else "") + (" --grab" if grab else "")
+
+
+def pennblock(block: Iterable[bytes]) -> Iterator[bytes]:
+    """Pennans händelser ur demonens ström, för den som bara vill ha pennan."""
+    tolk = Ramtolk()
+    for data in block:
+        for typ, innehall in tolk.mata(data):
+            if typ == TYP_PENNA:
+                yield innehall
+
+
+def demonstrom(adress: str, nyckel: str, vaken: bool = True, grab: bool = False) -> Iterator[bytes]:
     """Demonen lever så länge uppkopplingen gör det: skrivfelet avslutar den när ssh försvinner."""
-    kommando = f"{BIN} lyssna" + (" --vaken" if vaken else "")
-    argv = ssh_argv(adress, nyckel, kommando)
+    argv = ssh_argv(adress, nyckel, lyssnakommando(vaken, grab))
     argv[1:1] = ["-o", f"ServerAliveInterval={SERVERKOLL_S}", "-o", "ServerAliveCountMax=2"]
     process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:

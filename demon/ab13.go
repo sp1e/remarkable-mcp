@@ -1,4 +1,5 @@
 // ab13 körs på platten. Den läser pennan, beröringen och appens logg och skriver aldrig till en indataenhet.
+// Med --grab tar den pennan och beröringen ensam, så att plattans app inte ritar medan datorn målar.
 //
 // lyssna: en enda uppkoppling till datorn. Ett skrivfel avslutar programmet, så att inget blir kvar när ssh försvinner.
 // pennlogg: dragens riktiga tider, bara i tillåtna dokument. Allt som inte bevisligen är tillåtet loggas inte.
@@ -17,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -47,6 +49,8 @@ const (
 	lasetsTid    = 60 * time.Second
 	fornya       = 30 * time.Second
 	standardTak  = 8 * 3600
+	standardVila = 600 // Sekunder utan penna innan ett pennlås släpps.
+	eviocgrab    = 0x40044590
 )
 
 const uuid = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
@@ -97,20 +101,81 @@ func (b *Bokvakt) Oppen() string {
 
 // lasBok ger tom sträng när boken inte går att avgöra. Tom betyder fel bok för både Riddle och pennloggen.
 func lasBok() string {
-	pid, err := exec.Command("pidof", "xochitl").Output()
-	falt := strings.Fields(string(pid))
-	if err != nil || len(falt) == 0 {
+	return foljaren.Koll()
+}
+
+var foljaren = &Bokfoljare{pid: func() string { return pidAv("/proc", "xochitl") }, starta: foljJournalen}
+
+// Bokfoljare följer appens logg i en ström och håller reda på öppen bok. Loggen läses en gång och sedan rad
+// för rad, så att demonen inte kostar plattan något när ingenting händer.
+type Bokfoljare struct {
+	mu     sync.Mutex
+	vakt   Bokvakt
+	foljd  string
+	stang  func()
+	pid    func() string
+	starta func(pid string) (io.ReadCloser, func())
+}
+
+func (f *Bokfoljare) folj(r io.Reader) {
+	rader := bufio.NewScanner(r)
+	rader.Buffer(make([]byte, 64*1024), 1024*1024)
+	for rader.Scan() {
+		f.mu.Lock()
+		f.vakt.Rad(rader.Text())
+		f.mu.Unlock()
+	}
+}
+
+func (f *Bokfoljare) Oppen() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.vakt.Oppen()
+}
+
+// Koll byter logg när appen har startat om och svarar med öppen bok. Utan app finns ingen öppen bok.
+func (f *Bokfoljare) Koll() string {
+	pid := f.pid()
+	if pid != f.foljd {
+		if f.stang != nil {
+			f.stang()
+		}
+		f.mu.Lock()
+		f.vakt, f.foljd, f.stang = Bokvakt{}, pid, nil
+		f.mu.Unlock()
+		if pid != "" {
+			logg, stang := f.starta(pid)
+			f.stang = stang
+			go f.folj(logg)
+		}
+	}
+	if pid == "" {
 		return ""
 	}
-	rader, err := exec.Command("journalctl", "-b", "_PID="+falt[0], "-o", "cat", "--no-pager", "-n", loggrader).Output()
-	if err != nil {
-		return ""
+	return f.Oppen()
+}
+
+// pidAv läser /proc i stället för att starta pidof varannan sekund.
+func pidAv(proc, namn string) string {
+	mappar, _ := filepath.Glob(filepath.Join(proc, "[0-9]*"))
+	for _, mapp := range mappar {
+		if comm, err := os.ReadFile(filepath.Join(mapp, "comm")); err == nil && strings.TrimSpace(string(comm)) == namn {
+			return filepath.Base(mapp)
+		}
 	}
-	var vakt Bokvakt
-	for _, rad := range strings.Split(string(rader), "\n") {
-		vakt.Rad(rad)
+	return ""
+}
+
+func foljJournalen(pid string) (io.ReadCloser, func()) {
+	kommando := exec.Command("journalctl", "-b", "_PID="+pid, "-o", "cat", "--no-pager", "-n", loggrader, "-f")
+	ut, err := kommando.StdoutPipe()
+	if err != nil || kommando.Start() != nil {
+		return io.NopCloser(strings.NewReader("")), func() {}
 	}
-	return vakt.Oppen()
+	return ut, func() {
+		kommando.Process.Kill()
+		kommando.Wait()
+	}
 }
 
 // Post är en input_event på aarch64.
@@ -253,6 +318,8 @@ func korLyssna(argument []string) error {
 	val := flag.NewFlagSet("lyssna", flag.ExitOnError)
 	tak := val.Int("tak-s", standardTak, "avslutar efter så många sekunder")
 	vaken := val.Bool("vaken", false, "håller platten vaken under sessionen")
+	grab := val.Bool("grab", false, "tar pennan och beröringen ensam; plattans app ser dem inte")
+	vila := val.Int("vila-s", standardVila, "med --grab: avslutar när pennan varit tyst så länge")
 	if err := val.Parse(argument); err != nil {
 		return err
 	}
@@ -263,7 +330,16 @@ func korLyssna(argument []string) error {
 		if err != nil {
 			return err
 		}
+		if *grab {
+			if err := greppa(fil); err != nil {
+				return fmt.Errorf("kunde inte låsa %s: %w", enhet, err)
+			}
+		}
 		kallor[typ] = fil
+	}
+	if *grab {
+		return lyssnaMedVila(os.Stdout, kallor, knappfil, lasBok, bevaka, time.Duration(*tak)*time.Second,
+			time.Duration(*vila)*time.Second)
 	}
 	if *vaken {
 		go hallVaken()
@@ -294,6 +370,12 @@ func hittaEnheter(sys string) (penna, beroring string) {
 
 // lyssna skickar ramar till datorn tills taket nås, en enhet stängs eller skrivningen misslyckas.
 func lyssna(ut io.Writer, kallor map[byte]io.Reader, knapp string, bok func() string, intervall, tak time.Duration) error {
+	return lyssnaMedVila(ut, kallor, knapp, bok, intervall, tak, 0)
+}
+
+// lyssnaMedVila avslutar också när pennan varit tyst i vila. Noll betyder ingen sådan gräns.
+func lyssnaMedVila(ut io.Writer, kallor map[byte]io.Reader, knapp string, bok func() string, intervall, tak,
+	vila time.Duration) error {
 	ramar := make(chan ram, 256)
 	stangd := make(chan byte, len(kallor))
 	for typ, kalla := range kallor {
@@ -312,9 +394,19 @@ func lyssna(ut io.Writer, kallor map[byte]io.Reader, knapp string, bok func() st
 		}
 	}()
 	slut := time.After(tak)
+	senastPenna := time.Now()
+	koll := time.NewTicker(intervall)
+	defer koll.Stop()
 	for {
 		select {
+		case <-koll.C:
+			if vila > 0 && time.Since(senastPenna) > vila {
+				return nil
+			}
 		case r := <-ramar:
+			if r.typ == typPenna {
+				senastPenna = time.Now()
+			}
 			if _, err := ut.Write(r.bytes()); err != nil {
 				return err
 			}
@@ -382,7 +474,7 @@ func korPennlogg(argument []string) error {
 }
 
 // version 2 hittar pennan och beröringen efter namn. remarkable-redo kräver minst den.
-const version = 2
+const version = 4
 
 func versionsrad() string {
 	return fmt.Sprintf("ab13 %d", version)

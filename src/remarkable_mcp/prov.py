@@ -28,7 +28,8 @@ from remarkable_mcp.riddle import KAL_FORSOK, KAL_MARKE, KAL_VANTA_S, MARGINAL, 
 from remarkable_mcp.server import datamapp, las_sparrade, ssh_nyckel, usb_vard, vard, vardar
 from remarkable_mcp.tjanst import Anteckningar, Nekad
 
-TESTAD_OS = "3.29.1.0"
+TESTAD_OS = "3.30.0.108"
+TESTADE_OS = ("3.29.1.0", TESTAD_OS)  # 3.30.0.108 mätt 21/11: alla åtta funktioner ok.
 RM_VERSION = 6
 RM_HUVUD = re.compile(rb"reMarkable \.lines file, version=(\d+)")
 DD_BYTE = 32
@@ -62,7 +63,7 @@ def kontrollera_os(fakta: Mapping[str, str]) -> Utfall:
     version = _fakta(fakta, "os").strip('"')
     if not version:
         return Utfall("OS", VARNING, "OS-versionen går inte att läsa.")
-    if version != TESTAD_OS:
+    if version not in TESTADE_OS:
         return Utfall("OS", VARNING, f"OS {version} är inte testat. Koden är mätt på {TESTAD_OS}.")
     return Utfall("OS", OK, f"OS {version}.")
 

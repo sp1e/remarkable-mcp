@@ -1,7 +1,7 @@
 """Platten som ritplatta i Windows, med tryck och lutning.
 
 Pennans händelser läses över SSH och blir en syntetisk Windows-penna. Plattans egen app ritar också,
-så rita i en tom anteckningsbok. Inget ändras på plattan utöver det pennan själv ritar där.
+så rita i en tom anteckningsbok. Med --ensam tar AB13-demonen pennan, och då ritar bara datorn.
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from collections.abc import Callable
 from ctypes import wintypes
 from dataclasses import dataclass
 
+from remarkable_mcp.demon import demonstrom, pennblock
 from remarkable_mcp.penna import Kalibrering, Pennlage, Penntolk, las_kalibrering, strom
 from remarkable_mcp.rendering import BREDD, HOJD
 
@@ -170,6 +171,8 @@ def main() -> int:
 
     val = argparse.ArgumentParser(description="Plattan som ritplatta i Windows. Rita i en tom anteckningsbok.")
     val.add_argument("--liggande", action="store_true", help="plattan ligger med långsidan mot skärmen")
+    val.add_argument("--ensam", action="store_true",
+                     help="demonen tar pennan ensam, så att plattans app inte ritar; kräver remarkable-demon installera")
     argument = val.parse_args()
     try:
         kalibrering = las_kalibrering(datamapp(os.environ) / "penna.json") or Kalibrering()
@@ -179,9 +182,13 @@ def main() -> int:
     ctypes.windll.user32.SetProcessDPIAware()
     penna = WindowsPenna(_huvudskarm(), kalibrering, argument.liggande)
     tolk = Penntolk()
-    print("Ritplattan är igång. Rita i en tom anteckningsbok på plattan. Avsluta med Ctrl+C.", flush=True)
+    adress, nyckel = vard(os.environ), ssh_nyckel(os.environ)
+    kalla = pennblock(demonstrom(adress, nyckel, grab=True)) if argument.ensam else strom(adress, nyckel)
+    print("Ritplattan är igång. Plattan ritar inte själv; pennan är låst till datorn. Avsluta med Ctrl+C."
+          if argument.ensam else
+          "Ritplattan är igång. Rita i en tom anteckningsbok på plattan. Avsluta med Ctrl+C.", flush=True)
     try:
-        for block in strom(vard(os.environ), ssh_nyckel(os.environ)):
+        for block in kalla:
             for lage in tolk.mata(block):
                 penna.flytta(lage)
     except KeyboardInterrupt:

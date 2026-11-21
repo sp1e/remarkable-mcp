@@ -162,3 +162,47 @@ def test_ta_bort_tar_enheten_ur_rotfilsystemet_och_lamnar_det_skrivskyddat():
 
 def test_slapp_tar_bort_sparren_och_forsoket():
     assert SLAPP == "rm -f /home/root/xovi/ingen-autostart /home/root/xovi/autostart-forsok"
+
+
+@behover_bash
+def test_version_som_godkants_pa_plattan_startar_xovi(tmp_path):
+    """OS-vakten: efter ett nytt OS räcker det att godkänna versionen. Skriptet behöver inte bytas."""
+    (tmp_path / "xovi").mkdir()
+    (tmp_path / "xovi" / "provade").write_bytes(b"3.30.0.108\n")
+    _, logg, _ = _kor(tmp_path, version="3.30.0.108")
+    assert "start" in logg.splitlines()
+
+
+@behover_bash
+def test_version_utanfor_listan_startar_inte(tmp_path):
+    (tmp_path / "xovi").mkdir()
+    (tmp_path / "xovi" / "provade").write_bytes(b"3.30.0.108\n")
+    _, logg, _ = _kor(tmp_path, version="3.31.0.1")
+    assert "start" not in logg.splitlines()
+
+
+@behover_bash
+def test_del_av_en_version_racker_inte(tmp_path):
+    (tmp_path / "xovi").mkdir()
+    (tmp_path / "xovi" / "provade").write_bytes(b"3.30.0.108\n")
+    _, logg, _ = _kor(tmp_path, version="3.30.0.1")
+    assert "start" not in logg.splitlines()
+
+
+def test_godkannandet_kraver_att_xovi_kor_stabilt_just_nu():
+    from remarkable_mcp.autostart import GODKANN, PROVADE
+    assert "xovi\\.so" in GODKANN and "NRestarts" in GODKANN and "is-active" in GODKANN
+    assert GODKANN.index("exit 1") < GODKANN.index(f">> {PROVADE}")
+
+
+def test_klartexten_efter_installationen_namner_godkanda_versioner(monkeypatch, capsys):
+    """Fångar att utskriften sa "bara på 3.29.1.0" fast 3.30 var godkänt i filen provade."""
+    import remarkable_mcp.autostart as a
+    monkeypatch.setattr(a, "vard", lambda m: "10.11.99.1")
+    monkeypatch.setattr(a, "ssh_nyckel", lambda m: "nyckel")
+    monkeypatch.setattr(a, "installera", lambda adress, nyckel: "")
+    monkeypatch.setattr(a, "_kor", lambda adress, nyckel, kommando, indata=b"": "3.29.1.0\n3.30.0.108\n")
+    monkeypatch.setattr("sys.argv", ["remarkable-xovi-autostart", "installera"])
+    assert a.main() == 0
+    ut = capsys.readouterr().out
+    assert "3.30.0.108" in ut and "3.29.1.0" in ut

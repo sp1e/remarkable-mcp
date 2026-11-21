@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"encoding/json"
 	"io"
 	"os"
@@ -279,7 +280,106 @@ func TestOkandaNamnGerPlattansEnheter(t *testing.T) {
 }
 
 func TestVersionsradenVisarNamnsokningen(t *testing.T) {
-	if got := versionsrad(); got != "ab13 2" {
-		t.Fatalf("versionsrad() = %q, vill ha \"ab13 2\"", got)
+	if got := versionsrad(); got != "ab13 4" {
+		t.Fatalf("versionsrad() = %q, vill ha \"ab13 4\"", got)
 	}
+}
+
+// Pennlåset får aldrig bli kvar: tystnar pennan släpper demonen den genom att avsluta.
+func TestVilaAvslutarNarPennanTystnat(t *testing.T) {
+	ingen := filepath.Join(t.TempDir(), "ingen")
+	penna, _ := io.Pipe()
+	kallor := map[byte]io.Reader{typPenna: penna}
+	start := time.Now()
+	err := lyssnaMedVila(io.Discard, kallor, ingen, func() string { return "" }, 10*time.Millisecond, 5*time.Second,
+		80*time.Millisecond)
+	if err != nil || time.Since(start) > 2*time.Second {
+		t.Fatalf("err = %v efter %v", err, time.Since(start))
+	}
+}
+
+func TestPennanHallerLasetVidLiv(t *testing.T) {
+	ingen := filepath.Join(t.TempDir(), "ingen")
+	las, skriv := io.Pipe()
+	go func() {
+		for i := 0; i < 20; i++ {
+			skriv.Write([]byte("x"))
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	start := time.Now()
+	lyssnaMedVila(io.Discard, map[byte]io.Reader{typPenna: las}, ingen, func() string { return "" },
+		10*time.Millisecond, 5*time.Second, 150*time.Millisecond)
+	if time.Since(start) < 400*time.Millisecond {
+		t.Fatalf("avslutade efter %v trots att pennan rörde sig", time.Since(start))
+	}
+}
+
+func TestGrabArEvdevsIoctl(t *testing.T) {
+	if eviocgrab != 0x40044590 {
+		t.Fatalf("eviocgrab = %#x", eviocgrab)
+	}
+}
+
+// Loggen följs i en ström. Att läsa om 2000 rader varannan sekund kostade 9 % av en kärna (mätt 21/11).
+func TestFoljarenLaserRaderSomDeKommer(t *testing.T) {
+	las, skriv := io.Pipe()
+	f := &Bokfoljare{}
+	go f.folj(las)
+	fmt.Fprintln(skriv, "Opening document in unlocked mode: "+bokA)
+	vantaPa(t, func() bool { return f.Oppen() == bokA })
+	fmt.Fprintln(skriv, "worker on "+bokA+" now exiting")
+	vantaPa(t, func() bool { return f.Oppen() == "" })
+}
+
+func TestFoljarenBorjarOmNarAppenStartatOm(t *testing.T) {
+	startade := []string{}
+	pid := "100"
+	f := &Bokfoljare{
+		pid: func() string { return pid },
+		starta: func(p string) (io.ReadCloser, func()) {
+			startade = append(startade, p)
+			return io.NopCloser(strings.NewReader("Opening document in unlocked mode: " + bokA + "\n")), func() {}
+		},
+	}
+	f.Koll()
+	vantaPa(t, func() bool { return f.Oppen() == bokA })
+	f.Koll()
+	pid = "200"
+	f.Koll()
+	if len(startade) != 2 || startade[1] != "200" {
+		t.Fatalf("startade = %v", startade)
+	}
+}
+
+func TestFoljarenUtanAppVisarIngenBok(t *testing.T) {
+	f := &Bokfoljare{pid: func() string { return "" }, starta: func(string) (io.ReadCloser, func()) {
+		t.Fatal("ingen app, ingen logg att följa")
+		return nil, nil
+	}}
+	if f.Koll() != "" {
+		t.Fatal("bok utan app")
+	}
+}
+
+func TestPidHittasIProcUtanNyProcess(t *testing.T) {
+	rot := t.TempDir()
+	for pid, namn := range map[string]string{"12": "systemd", "345": "xochitl", "x": "xochitl"} {
+		os.MkdirAll(filepath.Join(rot, pid), 0o755)
+		os.WriteFile(filepath.Join(rot, pid, "comm"), []byte(namn+"\n"), 0o644)
+	}
+	if got := pidAv(rot, "xochitl"); got != "345" {
+		t.Fatalf("pidAv = %q", got)
+	}
+}
+
+func vantaPa(t *testing.T, klar func() bool) {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		if klar() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("villkoret blev aldrig sant")
 }

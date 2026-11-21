@@ -68,3 +68,8 @@ class Arkiv:
 
     def svar(self, namn: str, text: str) -> None:
         (self._mapp / f"{namn}-svar.txt").write_bytes(text.encode("utf-8"))
+
+    def senaste(self, antal: int) -> list[str]:
+        """De senaste svaren, äldst först. En fråga utan svar hoppas över."""
+        filer = sorted(self._mapp.glob("*-svar.txt")) if self._mapp.is_dir() else []
+        return [fil.read_bytes().decode("utf-8", "replace") for fil in filer[-antal:]]

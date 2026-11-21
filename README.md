@@ -35,6 +35,17 @@ Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och 
 | `remarkable-redo` | Kontrollerar steg 1–3 före provet med knappen: Xovi, demonens version och Riddle med `--demon`. Läser bara |
 | `remarkable-skarm` | Sparar skärmen som PNG. `--live` öppnar en lokal sida som följer skärmen, `--takt` sätter sekunder mellan bilderna |
 | `remarkable-viloskarm` | Ritar bilden som plattan visar när den somnar: `rita`, `uppdatera`, `montera`, `avmontera` |
+| `remarkable-backup` | Kopierar Xovi, demonen och dokumenten till datorn före ändringar på plattan. Spärrade mappar och hemligheterna i `.config` och `.ssh` följer inte med |
+| `remarkable-fargduk` | Ritar pennan live i färg i webbläsaren på `127.0.0.1`. `--ensam` låter demonen ta pennan, `--palett` lägger palettremsan på plattan |
+| `remarkable-eink` | Visar ett fönster från datorn på plattan i AppLoad-appen Datorn: `--fonster TEXT`, `--liggande` |
+| `remarkable-morgonblad` | Lägger en PDF med kalender, HK-47:s läge och väder på plattan |
+| `remarkable-markdown` | Skriver varje bok med sparad text som en `.md`-fil |
+| `remarkable-transkribera` | Det nattkörningen använder: `nya` ger olästa sidor som bilder, `klar <dokument> <sida>` sparar tolkningen |
+| `remarkable-xovi-autostart` | `installera`, `ta-bort`, `status`, `slapp` och `godkann`, som släpper fram plattans OS-version när Xovi kör stabilt på den |
+
+`remarkable-riddle` har också `--vakta` (väntar på plattan och startar om efter avbrott), `--diktera` (boken `Skriv` hamnar i
+urklippet) och `--schack` (boken `Schack`). `remarkable-ritplatta --ensam` låter demonen ta pennan, så att plattan inte ritar.
+`remarkable-blad` har `kalender` och `kalender-ics` för rader som "tors 14 tandläkare".
 
 ## Skärmen
 
@@ -350,7 +361,20 @@ Mätt 2026-11-07 på Paper Pure med OS 3.29.1.0:
 - En `.rm`-fil sparas 6 till 32 s efter skrivning med boken öppen, ibland senare.
 - Skärmen: bilden ligger i appens minne direkt efter sista `/dev/dri/card0`-mappningen, 1404 x 1872 i BGRA. `remarkable-skarm` gav sidan med verktygsfält, zoom och färg.
 
+Mätt 2026-11-21 på OS 3.30.0.108:
+
+- Plattprovet: alla åtta funktioner ok, också skärmläsningen.
+- Demonen version 4: 23 tick CPU per 30 s. Version 2 läste om appens logg varannan sekund och drog 270 tick.
+- Pennlåset: `ab13 lyssna --grab` tog och släppte pennan på 2 s, och ingen process blev kvar.
+- Plattan i vila med Riddle-vakten igång: 1 % CPU, belastning 0,01.
+- Backupen: 229 filer, 94,4 MB, läst tillbaka och utan spärrade dokument.
+
 Det här är inte provat:
+
+- Xovi på 3.30. Hashtabellen måste byggas om, och det kräver lösenkoden på plattan.
+- Färgduken, gesterna och palettremsan med riktig penna. Gesternas enheter och riktning är omätta.
+- AppLoad-appen Datorn. Den är byggd och ligger på plattan, men AppLoad kräver Xovi.
+- Schack och diktering mot plattan. Böckerna `Schack` och `Skriv` måste skapas först.
 
 - Riktig penna genom Riddle. Pennan skriver i boken, men Riddle var stoppad när det provades.
 - Om en riktig penna alltid ger lutningshändelser.

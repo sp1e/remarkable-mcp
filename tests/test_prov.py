@@ -315,3 +315,9 @@ def test_lasningen_visar_forlopp_per_dokument():
 
 def test_lasningen_klarar_sig_utan_forlopp():
     assert kontrollera_lasning(_Sidtjanst({"a": 1}), False).status == OK
+
+
+def test_bada_matta_versionerna_ar_testade():
+    from remarkable_mcp.prov import TESTADE_OS
+    assert all(kontrollera_os({"os": f'"{v}"'}).status == OK for v in TESTADE_OS)
+    assert {"3.29.1.0", "3.30.0.108"} <= set(TESTADE_OS)

@@ -2,7 +2,8 @@
 # AB13: startar Xovi efter en omstart av plattan. Installeras och tas bort med remarkable-xovi-autostart.
 #
 # Spärrarna:
-# 1. Xovi startar bara på den version av plattans OS som Xovi är provat på. En OS-uppdatering byter dessutom
+# 1. Xovi startar bara på en version av plattans OS som Xovi är provat på: PROVAD, eller en rad i filen provade,
+#    som remarkable-xovi-autostart godkann skriver när Xovi kör stabilt. En OS-uppdatering byter dessutom
 #    rotpartitionen, så enheten ab13-xovi.service försvinner med den.
 # 2. Finns spärrfilen startar ingenting. remarkable-xovi-autostart slapp tar bort den.
 # 3. Kraschvakten: kör appen inte stabilt med Xovi efter 30 sekunder återställs originalet och spärren sätts.
@@ -15,6 +16,7 @@ OS_RELEASE=${AB13_OS_RELEASE:-/etc/os-release}
 PROC=${AB13_PROC:-/proc}
 VANTA=30
 PROVAD=3.29.1.0
+PROVADE=$X/provade
 SPARR=$X/ingen-autostart
 FORSOK=$X/autostart-forsok
 DROPIN=/etc/systemd/system/xochitl.service.d
@@ -36,7 +38,7 @@ stabil() {
 }
 
 version=$(. "$OS_RELEASE"; echo "$IMG_VERSION")
-if [ "$version" != "$PROVAD" ]; then
+if [ "$version" != "$PROVAD" ] && ! grep -qxF "$version" "$PROVADE" 2>/dev/null; then
     logg "plattan kör $version, Xovi är provat på $PROVAD: startar inte"
     exit 0
 fi
