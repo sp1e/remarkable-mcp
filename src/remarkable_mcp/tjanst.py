@@ -77,6 +77,10 @@ class Anteckningar:
         self._tid = Tidsmaskin(self._data / "tidsmaskin")
 
     @property
+    def data(self) -> Path:
+        return self._data
+
+    @property
     def utkorg(self) -> Path:
         return self._data / "utkorg"
 

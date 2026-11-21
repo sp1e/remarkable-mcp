@@ -30,7 +30,7 @@ def test_verktygslistan(server):
                             "remarkable_nytt", "remarkable_spara_text", "remarkable_animera",
                             "remarkable_ladda_upp", "remarkable_historik", "remarkable_aterstall",
                             "remarkable_skarm", "remarkable_film", "remarkable_ren_svg",
-                            "remarkable_skicka_artikel"}
+                            "remarkable_skicka_artikel", "remarkable_duk_rita", "remarkable_duk_bild"}
     for namn in ("remarkable_lista", "remarkable_sok", "remarkable_sida", "remarkable_nytt", "remarkable_historik",
                  "remarkable_skarm"):
         assert verktyg[namn].annotations.readOnlyHint is True

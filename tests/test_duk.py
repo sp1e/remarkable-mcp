@@ -547,3 +547,43 @@ def test_stangd_webblasare_slutar_prenumerera(server, duk):
         duk.valj_bredd(duk.bredd + 1)
         time.sleep(0.05)
     assert duk.prenumeranter() == 0
+
+
+def test_ensam_begar_pennlaset_av_demonen(monkeypatch):
+    from remarkable_mcp import duk as modul
+    sedda = []
+    monkeypatch.setattr(modul, "demonstrom", lambda adress, nyckel, grab=False: sedda.append(grab) or iter(()))
+    modul.lyssna(modul.Duk(), "10.11.99.1", "nyckel", demon=True, ensam=True)
+    assert sedda == [True]
+
+
+def test_utan_ensam_ritar_plattan_som_vanligt(monkeypatch):
+    from remarkable_mcp import duk as modul
+    sedda = []
+    monkeypatch.setattr(modul, "demonstrom", lambda adress, nyckel, grab=False: sedda.append(grab) or iter(()))
+    modul.lyssna(modul.Duk(), "10.11.99.1", "nyckel", demon=True)
+    assert sedda == [False]
+
+
+def test_claudes_skiss_hamnar_i_eget_lager(server, duk):
+    assert server.kod(lambda: server.post("/skiss", {"rader": ["linje 200 200 800 800"]})) == 204
+    assert [d["lager"] for d in duk.lage()["drag"]] == ["claude"]
+
+
+def test_trasig_skiss_avvisas_hel(server, duk):
+    assert server.kod(lambda: server.post("/skiss", {"rader": ["linje 200 200 800 800", "radera allt"]})) == 400
+    assert duk.lage()["drag"] == []
+
+
+def test_klienten_ritar_pa_den_duk_som_ar_igang(server, duk, tmp_path):
+    from remarkable_mcp.dukklient import bild, rita, skriv_kontakt
+    skriv_kontakt(tmp_path, server.port, TOKEN)
+    assert rita(tmp_path, "pil 200 200 600 600") == 1 or len(duk.lage()["drag"]) >= 1
+    assert bild(tmp_path).startswith(b"\x89PNG")
+
+
+def test_klienten_sager_till_nar_duken_inte_ar_igang(tmp_path):
+    from remarkable_mcp.dukklient import rita
+    from remarkable_mcp.tjanst import Nekad
+    with pytest.raises(Nekad, match="remarkable-fargduk"):
+        rita(tmp_path, "linje 1 1 2 2")

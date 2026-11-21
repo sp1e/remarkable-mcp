@@ -20,7 +20,7 @@ import threading
 import time
 import webbrowser
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from math import hypot, isfinite
@@ -29,13 +29,16 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from remarkable_mcp.demon import demonstrom, matning
+from remarkable_mcp.dukklient import skriv_kontakt
 from remarkable_mcp.gester import ANGRA, PANORERA, ZOOMA, Fingertolk, Gest, Gesttolk
-from remarkable_mcp.palett import FARGER, Val, ruta_vid
+from remarkable_mcp.palett import FARGER, Val, palett_pdf, ruta_vid
 from remarkable_mcp.penna import ENHET_BERORING, MAX_TRYCK, Kalibrering, Pennlage, Penntolk, las_kalibrering, strom
 from remarkable_mcp.platta import PlattanSvararInte
 from remarkable_mcp.rendering import BREDD, HOJD
+from remarkable_mcp.skiss import skissens_drag
 from remarkable_mcp.server import bygg_tjanst, datamapp, ssh_nyckel, vard
 from remarkable_mcp.tjanst import Nekad
+from remarkable_mcp.uppladdning import Avvisad, ladda_upp
 
 ADRESS = "127.0.0.1"
 PORT = 8765
@@ -443,7 +446,16 @@ def sida(token: str) -> bytes:
     return text.encode("utf-8")
 
 
+def _skiss(duk: Duk, kropp: dict) -> int:
+    """Claudes former. En enda ogiltig rad stoppar hela skissen, så att inget halvt hamnar på duken."""
+    rader = kropp.get("rader")
+    if not isinstance(rader, list) or not all(isinstance(rad, str) for rad in rader):
+        raise ValueError("rader ska vara en lista med text.")
+    return lagg_till_skiss(duk, skissens_drag(rader))
+
+
 ATGARDER: dict[str, Callable[[Duk, dict], object]] = {
+    "/skiss": _skiss,
     "/farg": lambda duk, kropp: duk.valj_farg(kropp.get("farg")),
     "/bredd": lambda duk, kropp: duk.valj_bredd(kropp.get("bredd")),
     "/angra": lambda duk, kropp: duk.angra(),
@@ -648,11 +660,13 @@ def mata_demon(duk: Duk, gester: Gesttolk, block: Iterable[bytes],
         duk.tappad()
 
 
-def lyssna(duk: Duk, adress: str, nyckel: str, demon: bool = False) -> None:
-    """Läser plattan tills anslutningen bryts. Utan demon går penna och beröring i var sin ssh."""
+def lyssna(duk: Duk, adress: str, nyckel: str, demon: bool = False, ensam: bool = False) -> None:
+    """Läser plattan tills anslutningen bryts. Utan demon går penna och beröring i var sin ssh.
+
+    Med ensam tar demonen pennan och beröringen, så att plattans app varken ritar eller bläddrar."""
     gester = Gesttolk()
-    if demon:
-        mata_demon(duk, gester, demonstrom(adress, nyckel))
+    if demon or ensam:
+        mata_demon(duk, gester, demonstrom(adress, nyckel, grab=ensam))
         return
     threading.Thread(target=mata_beroring, args=(duk, gester, strom(adress, nyckel, ENHET_BERORING)),
                      daemon=True).start()
@@ -677,6 +691,17 @@ def kor(server: Dukserver, las_plattan: Callable[[], None],
     return 1
 
 
+def _lagg_upp_paletten(miljo: Mapping[str, str]) -> int:
+    fil = palett_pdf(datamapp(miljo) / "utkorg" / "Palett.pdf")
+    try:
+        ladda_upp(fil)
+    except (Avvisad, OSError) as fel:
+        print(f"Paletten ligger i {fil} men kom inte till plattan: {fel}", file=sys.stderr)
+        return 1
+    print("Palett.pdf ligger på plattan. Öppna den och starta färgduken.")
+    return 0
+
+
 def main() -> int:
     for ut in (sys.stdout, sys.stderr):
         ut.reconfigure(encoding="utf-8")
@@ -684,20 +709,34 @@ def main() -> int:
     val = argparse.ArgumentParser(description="Färgduken: rita på plattan och se dragen i färg på datorn.")
     val.add_argument("--port", type=int, default=PORT)
     val.add_argument("--demon", action="store_true", help="läs penna och beröring genom AB13-demonen")
+    val.add_argument("--ensam", action="store_true",
+                     help="demonen tar pennan ensam, så att plattan inte ritar; kräver remarkable-demon installera")
+    val.add_argument("--palett", action="store_true", help="lägg palettremsan på plattan som PDF och avsluta")
     argument = val.parse_args()
     miljo = os.environ
+    if argument.palett:
+        return _lagg_upp_paletten(miljo)
     try:
         kalibrering = las_kalibrering(datamapp(miljo) / "penna.json")
     except ValueError as fel:
         print(f"Kalibreringen går inte att läsa: {fel}", file=sys.stderr)
         return 1
     duk = Duk(kalibrering, ruta_vid)
+    token = secrets.token_urlsafe(32)
     try:
-        server = bygg_server(duk, argument.port, bygg_tjanst(miljo).skarm)
+        server = bygg_server(duk, argument.port, bygg_tjanst(miljo).skarm, token)
     except OSError as fel:
         print(f"Porten {argument.port} går inte att öppna: {fel}", file=sys.stderr)
         return 1
-    return kor(server, lambda: lyssna(duk, vard(miljo), ssh_nyckel(miljo), argument.demon))
+    kontakt = skriv_kontakt(datamapp(miljo), server.server_port, token)
+    try:
+        return _kor_duken(server, duk, miljo, argument)
+    finally:
+        kontakt.unlink(missing_ok=True)
+
+
+def _kor_duken(server: Dukserver, duk: Duk, miljo: Mapping[str, str], argument: argparse.Namespace) -> int:
+    return kor(server, lambda: lyssna(duk, vard(miljo), ssh_nyckel(miljo), argument.demon, argument.ensam))
 
 
 if __name__ == "__main__":
