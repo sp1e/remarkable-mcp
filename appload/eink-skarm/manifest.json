@@ -1,0 +1,8 @@
+{
+    "name": "Datorn",
+    "loadsBackend": false,
+    "entry": "/ui/skarm.qml",
+    "id": "eink-skarm",
+    "supportsScaling": true,
+    "canHaveMultipleFrontends": false
+}
