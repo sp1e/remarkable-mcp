@@ -41,6 +41,7 @@ from remarkable_mcp.penna import (ENHET_BERORING, ENHET_PENNA, Beroringstolk, Ka
                                   spara_kalibrering, strom)
 from remarkable_mcp.platta import STAENDE, UPP_OCH_NED, Platta, PlattanSvararInte, svarar
 from remarkable_mcp.rendering import BREDD, HOJD
+from remarkable_mcp.schack import SYSTEM_SCHACK, Parti, spela, uppdrag
 from remarkable_mcp.server import bygg_tjanst, datamapp, ssh_nyckel, vard, vardar
 from remarkable_mcp.skiss import MARGINAL, SKALA, OgiltigSkiss, dela_svar, skissens_drag
 from remarkable_mcp.tjanst import Nekad
@@ -48,6 +49,7 @@ from remarkable_mcp.uppladdning import Avvisad, ladda_upp
 
 BOK = "Riddle"
 BOK_DIKTERA = "Skriv"
+BOK_SCHACK = "Schack"
 VANTA_PLATTA_S = 15.0
 PAUS_S = 6.0
 BEVAKA_S = 2.0
@@ -352,23 +354,26 @@ def las_svar(svar: str) -> tuple[str, list[Drag]]:
         return f"{text} {SKISS_MISSLYCKAD}".strip(), []
 
 
-def _meddelande(png: bytes, historik: list[str]) -> str:
+def _meddelande(png: bytes, historik: list[str], tillagg: str = "") -> str:
     tidigare = "\n".join(f"- {text}" for text in historik)
     text = f"Dina tidigare svar i samtalet:\n{tidigare}\n\nSvara på bilden." if tidigare else "Svara på bilden."
+    text = f"{tillagg}\n\n{text}" if tillagg else text
     data = base64.b64encode(png).decode("ascii")
     return json.dumps({"type": "user", "message": {"role": "user", "content": [
         {"type": "text", "text": text},
         {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}]}})
 
 
-def fraga_claude(mapp: Path, system: str = SYSTEM) -> Callable[[bytes, list[str]], str]:
+def fraga_claude(mapp: Path, system: str = SYSTEM,
+                 tillagg: Callable[[], str] = lambda: "") -> Callable[[bytes, list[str]], str]:
     """Kör användarens lokala Claude i en tom mapp, så att inga projektinställningar följer med."""
     def fraga(png: bytes, historik: list[str]) -> str:
         claude = hitta_claude()
         las_konto(claude)
         mapp.mkdir(parents=True, exist_ok=True)
         try:
-            svar = subprocess.run(claude_argv(claude, system), input=_meddelande(png, historik), capture_output=True,
+            svar = subprocess.run(claude_argv(claude, system), input=_meddelande(png, historik, tillagg()),
+                                  capture_output=True,
                                   encoding="utf-8", errors="replace", cwd=mapp, env=claude_miljo(os.environ),
                                   timeout=TIDSGRANS_S)
         except subprocess.TimeoutExpired as fel:
@@ -733,6 +738,8 @@ def main() -> int:
     val.add_argument("--pdf", metavar="NAMN", help="svara i marginalen i PDF:en med det namnet i stället för i Riddle")
     val.add_argument("--diktera", action="store_true",
                      help=f"texten du skriver i boken {BOK_DIKTERA} hamnar i datorns urklipp, utan svar på sidan")
+    val.add_argument("--schack", action="store_true",
+                     help=f"spela schack i boken {BOK_SCHACK}: skriv ditt drag, Claude svarar med sitt")
     val.add_argument("--vakta", action="store_true", help="vänta på plattan och starta om efter avbrott")
     argument = val.parse_args()
     miljo = os.environ
@@ -745,6 +752,15 @@ def main() -> int:
     return 0
 
 
+def _fraga_for(data: Path, diktera: bool, schack: bool, pdf: bool) -> Callable[[bytes, list[str]], str]:
+    tom = data / "riddle" / "tom"
+    if schack:
+        parti = Parti(data / "riddle" / "schack.json")
+        fraga = fraga_claude(tom, SYSTEM_SCHACK, partial(uppdrag, parti))
+        return lambda png, historik: spela(parti, fraga(png, []))
+    return fraga_claude(tom, SYSTEM_DIKTERA if diktera else SYSTEM_PDF if pdf else SYSTEM)
+
+
 def _kor(argument: argparse.Namespace, miljo: Mapping[str, str]) -> int:
     data, adress, nyckel = datamapp(miljo), vard(miljo), ssh_nyckel(miljo)
     fil, skarmfil = data / "penna.json", data / "skarm.json"
@@ -752,6 +768,8 @@ def _kor(argument: argparse.Namespace, miljo: Mapping[str, str]) -> int:
     namn = argument.pdf if argument.pdf and not argument.kommando else BOK
     diktera = argument.diktera and not argument.kommando and not argument.pdf
     namn = BOK_DIKTERA if diktera else namn
+    schack = argument.schack and not argument.kommando and not argument.pdf and not diktera
+    namn = BOK_SCHACK if schack else namn
     try:
         tjanst = bygg_tjanst(miljo)
         bok_id = valj_bok(tjanst.lista(), namn)
@@ -769,8 +787,7 @@ def _kor(argument: argparse.Namespace, miljo: Mapping[str, str]) -> int:
         if argument.pdf and kalibrering is None:
             raise Nekad("Kör remarkable-riddle kalibrera-skarm med boken Riddle öppen först.")
         riddle = Riddle(Platta.over_ssh(adress, nyckel), bok_id, kalibrering,
-                        fraga_claude(data / "riddle" / "tom",
-                                     SYSTEM_DIKTERA if diktera else SYSTEM_PDF if argument.pdf else SYSTEM),
+                        _fraga_for(data, diktera, schack, bool(argument.pdf)),
                         skriv_med_pennan(skrivare) if kalibrering and not diktera else None,
                         reserv_som_pdf(data / "riddle", ladda_upp), skarm=tjanst.skarm if argument.pdf else None,
                         sudda=skriv_med_suddet(skrivare) if kalibrering and not argument.pdf and not diktera else None,

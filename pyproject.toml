@@ -9,6 +9,7 @@ dependencies = [
     "pillow>=11",
     "pypdfium2>=5.15.0",
     "hershey-fonts>=2.1.0",
+    "chess>=1.11",
 ]
 
 [project.scripts]
