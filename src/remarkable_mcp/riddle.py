@@ -623,7 +623,7 @@ def _tom_kon(koa: queue.Queue, tolk: Penntolk, vakt: Vakt) -> bool:
         vid_liv &= _hantera((namn, data), tolk, tom if namn == "penna" else vakt, time.monotonic())
 
 
-def lyssna(riddle: Riddle, adress: str, nyckel: str, demon: bool = False) -> int:
+def lyssna(riddle: Riddle, adress: str, nyckel: str, demon: bool = False, vaken: bool = True) -> int:
     koa: queue.Queue = queue.Queue()
     avbrott, penna_rord = threading.Event(), threading.Event()
     lutning, avbrottsvakt = Lutningsvakt(), Avbrottsvakt()
@@ -643,7 +643,7 @@ def lyssna(riddle: Riddle, adress: str, nyckel: str, demon: bool = False) -> int
             avbrott.set()
 
     if demon:
-        threading.Thread(target=matning, args=(demonstrom(adress, nyckel), riddle.bok_id, koa, vid_penna, vid_beroring),
+        threading.Thread(target=matning, args=(demonstrom(adress, nyckel, vaken=vaken), riddle.bok_id, koa, vid_penna, vid_beroring),
                          daemon=True).start()
     else:
         for enhet, namn, vid_data in ((ENHET_PENNA, "penna", vid_penna), (ENHET_BERORING, "beroring", vid_beroring)):
@@ -797,7 +797,7 @@ def _kor(argument: argparse.Namespace, miljo: Mapping[str, str]) -> int:
         print(fel, file=sys.stderr)
         return 1
     print(f"Riddle lyssnar. Öppna {namn}, skriv och lyft pennan. Avsluta med Ctrl+C.", flush=True)
-    return lyssna(riddle, adress, nyckel, argument.demon)
+    return lyssna(riddle, adress, nyckel, argument.demon, vaken=not argument.vakta)
 
 
 if __name__ == "__main__":

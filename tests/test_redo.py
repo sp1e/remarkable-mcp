@@ -22,7 +22,7 @@ QMD = Path(__file__).resolve().parents[1] / "xovi" / "fragaClaude.qmd"
 KLAR = f"""preload=/home/root/xovi/xovi.so
 start=ja
 knapp={hashlib.md5(QMD.read_bytes()).hexdigest()}
-demon=ab13 3
+demon=ab13 4
 process=/home/root/ab13/ab13 lyssna --vaken
 """
 
@@ -43,7 +43,7 @@ def test_klar_platta_ger_ok_i_alla_tre_steg():
 
 
 def test_xovi_saknas_helt():
-    steg = kontrollera_xovi(las_fakta("demon=ab13 3\n"), ssh)
+    steg = kontrollera_xovi(las_fakta("demon=ab13 4\n"), ssh)
     assert not steg.ok
     assert "inte installerat" in steg.besked
     assert "README" in steg.rattelse
@@ -118,7 +118,7 @@ def test_ny_demon_medan_gammal_lyssnar_kraver_omstart_av_riddle():
 
 
 def test_riddle_utan_demon_flaggas():
-    steg = kontrollera_riddle(las_fakta("demon=ab13 3\n"))
+    steg = kontrollera_riddle(las_fakta("demon=ab13 4\n"))
     assert not steg.ok
     assert steg.rattelse.startswith("remarkable-riddle --demon")
 

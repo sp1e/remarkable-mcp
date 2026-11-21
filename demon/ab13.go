@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -100,20 +101,81 @@ func (b *Bokvakt) Oppen() string {
 
 // lasBok ger tom sträng när boken inte går att avgöra. Tom betyder fel bok för både Riddle och pennloggen.
 func lasBok() string {
-	pid, err := exec.Command("pidof", "xochitl").Output()
-	falt := strings.Fields(string(pid))
-	if err != nil || len(falt) == 0 {
+	return foljaren.Koll()
+}
+
+var foljaren = &Bokfoljare{pid: func() string { return pidAv("/proc", "xochitl") }, starta: foljJournalen}
+
+// Bokfoljare följer appens logg i en ström och håller reda på öppen bok. Loggen läses en gång och sedan rad
+// för rad, så att demonen inte kostar plattan något när ingenting händer.
+type Bokfoljare struct {
+	mu     sync.Mutex
+	vakt   Bokvakt
+	foljd  string
+	stang  func()
+	pid    func() string
+	starta func(pid string) (io.ReadCloser, func())
+}
+
+func (f *Bokfoljare) folj(r io.Reader) {
+	rader := bufio.NewScanner(r)
+	rader.Buffer(make([]byte, 64*1024), 1024*1024)
+	for rader.Scan() {
+		f.mu.Lock()
+		f.vakt.Rad(rader.Text())
+		f.mu.Unlock()
+	}
+}
+
+func (f *Bokfoljare) Oppen() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.vakt.Oppen()
+}
+
+// Koll byter logg när appen har startat om och svarar med öppen bok. Utan app finns ingen öppen bok.
+func (f *Bokfoljare) Koll() string {
+	pid := f.pid()
+	if pid != f.foljd {
+		if f.stang != nil {
+			f.stang()
+		}
+		f.mu.Lock()
+		f.vakt, f.foljd, f.stang = Bokvakt{}, pid, nil
+		f.mu.Unlock()
+		if pid != "" {
+			logg, stang := f.starta(pid)
+			f.stang = stang
+			go f.folj(logg)
+		}
+	}
+	if pid == "" {
 		return ""
 	}
-	rader, err := exec.Command("journalctl", "-b", "_PID="+falt[0], "-o", "cat", "--no-pager", "-n", loggrader).Output()
-	if err != nil {
-		return ""
+	return f.Oppen()
+}
+
+// pidAv läser /proc i stället för att starta pidof varannan sekund.
+func pidAv(proc, namn string) string {
+	mappar, _ := filepath.Glob(filepath.Join(proc, "[0-9]*"))
+	for _, mapp := range mappar {
+		if comm, err := os.ReadFile(filepath.Join(mapp, "comm")); err == nil && strings.TrimSpace(string(comm)) == namn {
+			return filepath.Base(mapp)
+		}
 	}
-	var vakt Bokvakt
-	for _, rad := range strings.Split(string(rader), "\n") {
-		vakt.Rad(rad)
+	return ""
+}
+
+func foljJournalen(pid string) (io.ReadCloser, func()) {
+	kommando := exec.Command("journalctl", "-b", "_PID="+pid, "-o", "cat", "--no-pager", "-n", loggrader, "-f")
+	ut, err := kommando.StdoutPipe()
+	if err != nil || kommando.Start() != nil {
+		return io.NopCloser(strings.NewReader("")), func() {}
 	}
-	return vakt.Oppen()
+	return ut, func() {
+		kommando.Process.Kill()
+		kommando.Wait()
+	}
 }
 
 // Post är en input_event på aarch64.
@@ -412,7 +474,7 @@ func korPennlogg(argument []string) error {
 }
 
 // version 2 hittar pennan och beröringen efter namn. remarkable-redo kräver minst den.
-const version = 3
+const version = 4
 
 func versionsrad() string {
 	return fmt.Sprintf("ab13 %d", version)

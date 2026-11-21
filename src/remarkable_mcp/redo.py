@@ -1,7 +1,7 @@
 """remarkable-redo: kontrollerar steg 1–3 i plattprovet innan du skriver i Riddle.
 
 1. Xovi är laddat i plattans app och knappens fil är samma version som xovi/fragaClaude.qmd i repot.
-2. Demonen på plattan är version 3 eller senare, alltså den som har pennlåset.
+2. Demonen på plattan är version 4 eller senare, alltså den som har pennlåset.
 3. remarkable-riddle --demon är igång, vilket syns på plattan som en process `ab13 lyssna`.
 
 Skriptet läser bara. För varje steg skriver det OK, eller vad som saknas och vilket kommando som rättar det.
@@ -23,7 +23,7 @@ from remarkable_mcp.server import ssh_nyckel, vard
 XOVI = "/home/root/xovi"
 KNAPP = f"{XOVI}/exthome/qt-resource-rebuilder/fragaClaude.qmd"
 QMD = Path(__file__).resolve().parents[2] / "xovi" / "fragaClaude.qmd"
-DEMON_VERSION = 3
+DEMON_VERSION = 4
 FAKTA = f"""p=$(pidof xochitl | cut -d' ' -f1)
 [ -n "$p" ] && echo "preload=$(tr '\\0' '\\n' < /proc/$p/environ | grep '^LD_PRELOAD=' | cut -d= -f2-)"
 [ -x {XOVI}/start ] && echo start=ja

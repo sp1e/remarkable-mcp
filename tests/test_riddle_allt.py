@@ -50,3 +50,13 @@ def test_diktering_lagger_texten_i_urklippet_och_skriver_inget(tmp_path):
                     lambda drag, avbryt: skrivet.append(drag) or True, reserv.append, urklipp=urklipp.append)
     assert riddle.svara(DRAG, Vakt(), lambda: False) == "urklipp"
     assert urklipp == ["Hej Anna, vi ses i morgon."] and not reserv and not skrivet
+
+
+def test_vakten_haller_inte_plattan_vaken(monkeypatch):
+    """Riddle som alltid är igång får inte hindra plattan från att somna: då tar batteriet slut."""
+    from remarkable_mcp import riddle as modul
+    sedda = []
+    monkeypatch.setattr(modul, "demonstrom", lambda adress, nyckel, vaken=True: sedda.append(vaken) or iter(()))
+    riddle = Riddle(FalskPlatta(), "bok", None, lambda png, historik: "Hej.", None, lambda drag: None)
+    modul.lyssna(riddle, "10.11.99.1", "nyckel", demon=True, vaken=False)
+    assert sedda == [False]
