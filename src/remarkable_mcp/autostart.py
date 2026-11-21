@@ -60,7 +60,8 @@ GODKANN = ("p=$(pidof xochitl | cut -d' ' -f1); "
            "[ \"$(systemctl show -p NRestarts --value xochitl)\" = 0 ] || { echo 'Xovi kör inte stabilt just nu.' >&2; "
            "exit 1; }; v=$(. /etc/os-release; echo \"$IMG_VERSION\"); "
            f"grep -qxF \"$v\" {PROVADE} 2>/dev/null || echo \"$v\" >> {PROVADE}; sync; echo \"$v\"")
-ROT_SKRIVSKYDDAT = "grep ' / ' /proc/mounts | cut -d' ' -f4 | cut -d, -f1"
+GODKANDA = f"cat {PROVADE} 2>/dev/null; exit 0"
+ROT_SKRIVSKYDDAT ="grep ' / ' /proc/mounts | cut -d' ' -f4 | cut -d, -f1"
 
 
 def _kor(adress: str, nyckel: str, kommando: str, indata: bytes = b"") -> str:
@@ -106,7 +107,8 @@ def main() -> int:
         adress, nyckel = vard(miljo), ssh_nyckel(miljo)
         if argument.kommando == "installera":
             print(installera(adress, nyckel).strip())
-            print(f"Klart. Plattan startar Xovi själv efter nästa omstart, bara på {PROVAD}. "
+            versioner = sorted({PROVAD, *_kor(adress, nyckel, GODKANDA).split()})
+            print(f"Klart. Plattan startar Xovi själv efter nästa omstart, bara på {', '.join(versioner)}. "
                   "Rotfilsystemet är skrivskyddat igen.")
         elif argument.kommando == "ta-bort":
             ta_bort(adress, nyckel)

@@ -193,3 +193,16 @@ def test_godkannandet_kraver_att_xovi_kor_stabilt_just_nu():
     from remarkable_mcp.autostart import GODKANN, PROVADE
     assert "xovi\\.so" in GODKANN and "NRestarts" in GODKANN and "is-active" in GODKANN
     assert GODKANN.index("exit 1") < GODKANN.index(f">> {PROVADE}")
+
+
+def test_klartexten_efter_installationen_namner_godkanda_versioner(monkeypatch, capsys):
+    """Fångar att utskriften sa "bara på 3.29.1.0" fast 3.30 var godkänt i filen provade."""
+    import remarkable_mcp.autostart as a
+    monkeypatch.setattr(a, "vard", lambda m: "10.11.99.1")
+    monkeypatch.setattr(a, "ssh_nyckel", lambda m: "nyckel")
+    monkeypatch.setattr(a, "installera", lambda adress, nyckel: "")
+    monkeypatch.setattr(a, "_kor", lambda adress, nyckel, kommando, indata=b"": "3.29.1.0\n3.30.0.108\n")
+    monkeypatch.setattr("sys.argv", ["remarkable-xovi-autostart", "installera"])
+    assert a.main() == 0
+    ut = capsys.readouterr().out
+    assert "3.30.0.108" in ut and "3.29.1.0" in ut
