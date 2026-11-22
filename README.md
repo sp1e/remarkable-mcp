@@ -21,6 +21,7 @@ Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och 
 | `remarkable_historik` | Listar dagsbilder i tidsmaskinen, också av dokument som raderats på plattan |
 | `remarkable_aterstall` | Lägger ett dokument som det såg ut en viss dag som PDF i utkorgen |
 | `remarkable_skarm` | Visar det plattans skärm visar just nu, med menyer och öppen sida |
+| `remarkable_inkorg` | Listar och läser anteckningar du skickat från plattan via mappen `Till Claude` |
 
 ## Kommandon
 
@@ -41,11 +42,27 @@ Läsning, uppladdning och Riddle är provade på Paper Pure med OS 3.29.1.0 och 
 | `remarkable-morgonblad` | Lägger en PDF med kalender, HK-47:s läge och väder på plattan |
 | `remarkable-markdown` | Skriver varje bok med sparad text som en `.md`-fil |
 | `remarkable-transkribera` | Det nattkörningen använder: `nya` ger olästa sidor som bilder, `klar <dokument> <sida>` sparar tolkningen |
+| `remarkable-inkorg` | Tar emot böckerna i mappen `Till Claude` på plattan. `--vakta` bevakar mappen över kabel eller Wi-Fi |
 | `remarkable-xovi-autostart` | `installera`, `ta-bort`, `status`, `slapp` och `godkann`, som släpper fram plattans OS-version när Xovi kör stabilt på den |
 
 `remarkable-riddle` har också `--vakta` (väntar på plattan och startar om efter avbrott), `--diktera` (boken `Skriv` hamnar i
 urklippet) och `--schack` (boken `Schack`). `remarkable-ritplatta --ensam` låter demonen ta pennan, så att plattan inte ritar.
 `remarkable-blad` har `kalender` och `kalender-ics` för rader som "tors 14 tandläkare".
+
+## Inkorgen
+
+Lägg en anteckningsbok i mappen `Till Claude` på plattan, eller i en undermapp. `remarkable-inkorg --vakta` hämtar boken
+när den legat oförändrad i en runda (15 s), så att den inte skickas medan du skriver. Varje skriven sida hamnar som
+PNG i `~/.remarkable-mcp/inkorg/<datum tid> <titel>/`, din lokala Claude skriver av den till `anteckning.md`, och texten
+blir sökbar med `remarkable_sok`. En sida vars text redan gäller skrivs inte av igen. Misslyckas avskriften ligger bilden
+kvar och posten räknas som mottagen.
+
+Plattan ändras aldrig. Boken ligger kvar i mappen, och `mottaget.json` i inkorgen håller reda på vilken version som
+tagits emot. Ändrar du boken skickas den igen som en ny post. Med `REMARKABLE_INKORG_HK47` får HK-47 ett meddelande med
+titel och sidantal, aldrig texten.
+
+En runda läser bara plattans metadata: 0,4–1,1 s över Wi-Fi med 47 dokument. Plattans CPU låg på 3,1 % i vila och 1,4 %
+med rundor var 15:e sekund, alltså inom bruset. Avskriften tog 8,4 s per sida.
 
 ## Skärmen
 
@@ -335,6 +352,8 @@ Kör `rm-ssh-over-wlan off` innan du tar plattan till ett annat nät.
 | `REMARKABLE_WLAN_VARD` | Plattans adress över Wi-Fi, prövas efter USB | ingen |
 | `REMARKABLE_SSH_NYCKEL` | Privat nyckel | `~/.ssh/remarkable_ed25519` |
 | `REMARKABLE_DATA` | Mapp för sparad text, cache, kalibrering och utkorg | `~/.remarkable-mcp` |
+| `REMARKABLE_INKORG_HK47` | HK-47:s adress för inkorgens meddelanden, till exempel `http://127.0.0.1:4748` | inget meddelande |
+| `REMARKABLE_INKORG_DROID` | Avsändarnamnet i HK-47 | `ReMark- AB13` |
 | `REMARKABLE_GO` | Sökväg till `go` för `remarkable-demon` | `go` på PATH |
 | `REMARKABLE_SSH` | Sökväg till `ssh`. Binären kan avgöra hastigheten: den tog 12,4 s per anrop från `C:\Program Files\Git`, 4,5 s från `System32\OpenSSH` och 1,0 s från en kopia utanför `Program Files` på samma dator | `ssh` på PATH |
 

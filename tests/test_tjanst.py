@@ -319,3 +319,63 @@ def test_sidfiler_for_provet_ar_nyast_forst(tjanst, platta):
 def test_sidfiler_for_provet_hamtar_aldrig_sparrat(tjanst, platta):
     tjanst.skrivna_sidfiler(10)
     assert not any(dok == JOBB for dok, _ in platta.begarda_sidor)
+
+
+# ── Inkorgen: dokument i mappen Till Claude ─────────────────────────────────
+MAPP_TILL = "a1b2c3d4-0000-4000-8000-000000000001"
+UNDERMAPP = "a1b2c3d4-0000-4000-8000-000000000002"
+SKICKAD = "a1b2c3d4-0000-4000-8000-000000000003"
+DJUP = "a1b2c3d4-0000-4000-8000-000000000004"
+
+
+@pytest.fixture
+def med_mapp(platta):
+    platta.meta |= {MAPP_TILL: meta("Till Claude", "CollectionType"),
+                    UNDERMAPP: meta("Möten", "CollectionType", foralder=MAPP_TILL),
+                    SKICKAD: meta("Att göra", foralder=MAPP_TILL, andrad="500"),
+                    DJUP: meta("Planering", foralder=UNDERMAPP, andrad="400")}
+    platta.innehall |= {SKICKAD: content(S1, S2), DJUP: content(S1)}
+    platta.sidor |= {(SKICKAD, S1): rm_fil(Lager([linje(0, 100, 100, 100)])),
+                     (DJUP, S1): rm_fil(Lager([linje(0, 100, 100, 100)]))}
+    return platta
+
+
+def test_i_mappen_ger_dokumenten_i_mappen_och_dess_undermappar(tjanst, med_mapp):
+    assert sorted(d.namn for d in tjanst.i_mappen("Till Claude")) == ["Att göra", "Planering"]
+
+
+def test_i_mappen_jamfor_mappnamnet_utan_skiftlage_och_blanksteg(tjanst, med_mapp):
+    assert len(tjanst.i_mappen(" till claude ")) == 2
+
+
+def test_i_mappen_hamtar_inget_innehall(tjanst, med_mapp):
+    tjanst.i_mappen("Till Claude")
+    assert med_mapp.begarda_content == [] and med_mapp.begarda_sidor == []
+
+
+def test_i_mappen_ger_aldrig_sparrade_dokument(platta, lager, tmp_path, med_mapp):
+    sparrad = Anteckningar(platta, lager, {"Jobb", "Till Claude"}, tmp_path)
+    assert sparrad.i_mappen("Till Claude") == []
+
+
+def test_sidor_ger_varje_sida_och_bara_aktuell_sparad_text(tjanst, med_mapp, lager):
+    lager.spara(SKICKAD, S1, "gammal", "0-0")
+    sidor = tjanst.sidor(SKICKAD)
+    assert [s.nummer for s, _ in sidor] == [1, 2]
+    assert [text for _, text in sidor] == [None, None]
+    lager.spara(SKICKAD, S1, "aktuell", "1-1")
+    assert tjanst.sidor(SKICKAD)[0][1] == "aktuell"
+
+
+def test_sidor_haller_taket(tjanst, med_mapp):
+    assert len(tjanst.sidor(SKICKAD, tak=1)) == 1
+
+
+def test_sidor_nekar_sparrat_dokument(tjanst):
+    with pytest.raises(Nekad):
+        tjanst.sidor(JOBB)
+
+
+def test_spara_texter_gar_att_soka_i(tjanst, med_mapp):
+    tjanst.spara_texter(SKICKAD, {1: "köp mjölk", 2: "ring Lisa"})
+    assert {r["sida"] for r in tjanst.sok("mjölk")} | {r["sida"] for r in tjanst.sok("Lisa")} == {1, 2}

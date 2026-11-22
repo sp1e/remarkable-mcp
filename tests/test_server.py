@@ -30,9 +30,10 @@ def test_verktygslistan(server):
                             "remarkable_nytt", "remarkable_spara_text", "remarkable_animera",
                             "remarkable_ladda_upp", "remarkable_historik", "remarkable_aterstall",
                             "remarkable_skarm", "remarkable_film", "remarkable_ren_svg",
-                            "remarkable_skicka_artikel", "remarkable_duk_rita", "remarkable_duk_bild"}
+                            "remarkable_skicka_artikel", "remarkable_duk_rita", "remarkable_duk_bild",
+                            "remarkable_inkorg"}
     for namn in ("remarkable_lista", "remarkable_sok", "remarkable_sida", "remarkable_nytt", "remarkable_historik",
-                 "remarkable_skarm"):
+                 "remarkable_skarm", "remarkable_inkorg"):
         assert verktyg[namn].annotations.readOnlyHint is True
 
 
@@ -172,3 +173,37 @@ def test_sparrad_adress_ger_begripligt_fel(tmp_path):
                          lambda fil: None)
     with pytest.raises(ToolError, match="lokal eller privat"):
         anropa(server, "remarkable_skicka_artikel", url="http://127.0.0.1/x")
+
+
+def _post_i_inkorgen(tmp_path):
+    from datetime import datetime
+    from test_tjanst import MAPP_TILL, S1, SKICKAD, content, meta
+    from rm_fabrik import Lager, linje, rm_fil
+    from remarkable_mcp.inkorg import Inkorg
+    platta = FalskPlatta()
+    platta.meta |= {MAPP_TILL: meta("Till Claude", "CollectionType"), SKICKAD: meta("Att göra", foralder=MAPP_TILL)}
+    platta.innehall[SKICKAD] = content(S1)
+    platta.sidor[(SKICKAD, S1)] = rm_fil(Lager([linje(0, 100, 100, 100)]))
+    tjanst = Anteckningar(platta, Textlager(tmp_path / "t.json"), {"Jobb"}, tmp_path)
+    inkorg = Inkorg(tmp_path / "inkorg")
+    post = inkorg.ta_emot(tjanst, inkorg.att_skicka(tjanst)[0], lambda png: "köp mjölk", datetime(2026, 11, 22, 12, 30))
+    return bygg_server(tjanst), post
+
+
+def test_inkorgen_listar_skickade_anteckningar(tmp_path):
+    server, post = _post_i_inkorgen(tmp_path)
+    delar = anropa(server, "remarkable_inkorg")
+    assert [p["post"] for p in json.loads(delar[0].text)] == [post["post"]]
+
+
+def test_inkorgen_ger_avskrift_och_bild_for_en_post(tmp_path):
+    server, post = _post_i_inkorgen(tmp_path)
+    delar = anropa(server, "remarkable_inkorg", post=post["post"])
+    assert "köp mjölk" in next(d.text for d in delar if isinstance(d, TextContent))
+    assert any(isinstance(d, ImageContent) for d in delar)
+
+
+def test_inkorgen_nekar_en_okand_post(tmp_path):
+    server, _ = _post_i_inkorgen(tmp_path)
+    with pytest.raises(ToolError, match="finns inte i inkorgen"):
+        anropa(server, "remarkable_inkorg", post="../t.json")
