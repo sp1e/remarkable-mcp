@@ -55,7 +55,8 @@ Lägg en anteckningsbok i mappen `Till Claude` på plattan, eller i en undermapp
 när den legat oförändrad i en runda (15 s), så att den inte skickas medan du skriver. Varje skriven sida hamnar som
 PNG i `~/.remarkable-mcp/inkorg/<datum tid> <titel>/`, din lokala Claude skriver av den till `anteckning.md`, och texten
 blir sökbar med `remarkable_sok`. En sida vars text redan gäller skrivs inte av igen. Misslyckas avskriften ligger bilden
-kvar och posten räknas som mottagen.
+kvar och posten räknas som mottagen. Skapar du en ny bok direkt i mappen väntar vakten tills du skrivit på en sida, så
+att ingen post med 0 sidor uppstår.
 
 Plattan ändras aldrig. Boken ligger kvar i mappen, och `mottaget.json` i inkorgen håller reda på vilken version som
 tagits emot. Ändrar du boken skickas den igen som en ny post. Med `REMARKABLE_INKORG_HK47` får HK-47 ett meddelande med

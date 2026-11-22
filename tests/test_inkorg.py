@@ -169,9 +169,42 @@ def test_meddelandet_namner_verktyget_och_antalet():
                                 "Läs med remarkable_inkorg.")
 
 
-def test_ett_tomt_dokument_tas_emot_utan_sidor(inkorg, tjanst, platta):
-    platta.meta[DJUP] = meta("Tom", foralder=MAPP_TILL, andrad="10")
-    platta.innehall[DJUP] = content("6c76bf1f-1111-4222-8333-944455556666")
-    post = inkorg.ta_emot(tjanst, next(d for d in inkorg.att_skicka(tjanst) if d.id == DJUP), None, NU)
-    assert post["sidor"] == 0
-    assert json.loads((inkorg.rot / post["post"] / "post.json").read_text(encoding="utf-8"))["sidor"] == 0
+TOM_SIDA = "6c76bf1f-1111-4222-8333-944455556666"
+
+
+def _tom_bok(platta, andrad="10"):
+    platta.meta[DJUP] = meta("Tom", foralder=MAPP_TILL, andrad=andrad)
+    platta.innehall[DJUP] = content(TOM_SIDA)
+
+
+def test_en_bok_utan_skrivna_sidor_tas_inte_emot(inkorg, tjanst, platta):
+    """En ny bok som skapas i mappen är tom tills du skriver. Den ska vänta, aldrig bli en post med 0 sidor."""
+    _tom_bok(platta)
+    tom = next(d for d in inkorg.att_skicka(tjanst) if d.id == DJUP)
+    assert inkorg.ta_emot(tjanst, tom, None, NU) is None
+    assert inkorg.lista() == [] and not inkorg.rot.exists()
+    assert DJUP in [d.id for d in inkorg.att_skicka(tjanst)]
+
+
+def test_vakten_skickar_en_tom_bok_forst_nar_du_skrivit_i_den(inkorg, tjanst, platta):
+    _tom_bok(platta)
+    del platta.meta[SKICKAD]
+    meddelanden = []
+    vakt = Vakt(inkorg, tjanst, None, meddela=meddelanden.append)
+    assert vakt.runda(NU) == [] and vakt.runda(NU) == [] and meddelanden == []
+    platta.meta[DJUP] = meta("Tom", foralder=MAPP_TILL, andrad="11")
+    platta.sidor[(DJUP, TOM_SIDA)] = rm_fil(Lager([linje(0, 100, 100, 100)]))
+    vakt.runda(NU)
+    assert [p["sidor"] for p in vakt.runda(NU)] == [1] and len(meddelanden) == 1
+
+
+def test_vakten_laser_inte_om_en_oforandrad_tom_bok_varje_runda(inkorg, tjanst, platta, monkeypatch):
+    _tom_bok(platta)
+    del platta.meta[SKICKAD]
+    lasningar = []
+    sidor = tjanst.sidor
+    monkeypatch.setattr(tjanst, "sidor", lambda *a, **k: lasningar.append(a) or sidor(*a, **k))
+    vakt = Vakt(inkorg, tjanst, None, meddela=lambda text: None)
+    for _ in range(4):
+        vakt.runda(NU)
+    assert len(lasningar) == 1

@@ -70,14 +70,17 @@ class Inkorg:
         mottaget = self._mottaget()
         return [d for d in tjanst.i_mappen(MAPP) if mottaget.get(d.id) != d.andrad]
 
-    def ta_emot(self, tjanst: Anteckningar, dokument: Dokument, skriv_av: SkrivAv | None, nu: datetime) -> dict:
+    def ta_emot(self, tjanst: Anteckningar, dokument: Dokument, skriv_av: SkrivAv | None,
+                nu: datetime) -> dict | None:
+        """None för en bok utan skrivna sidor: den väntar i mappen tills du skrivit något."""
+        skrivna = [(sida, aktuell) for sida, aktuell in tjanst.sidor(dokument.id, MAX_SIDOR) if not sida.bild.tom]
+        if not skrivna:
+            return None
         titel = OGILTIGA_FILTECKEN.sub("_", dokument.namn)[:MAX_FILNAMN]
         mapp = self.rot / f"{nu:%Y-%m-%d %H%M%S} {titel}"
         mapp.mkdir(parents=True, exist_ok=True)
         avsnitt, nya_texter, sidor, avskrivna = [], {}, 0, 0
-        for sida, aktuell in tjanst.sidor(dokument.id, MAX_SIDOR):
-            if sida.bild.tom:
-                continue
+        for sida, aktuell in skrivna:
             fil = f"sida-{sida.nummer:02d}.png"
             (mapp / fil).write_bytes(sida.bild.png)
             sidor += 1
@@ -137,15 +140,20 @@ class Vakt:
                  meddela: Callable[[str], None]):
         self._inkorg, self._tjanst, self._skriv_av, self._meddela = inkorg, tjanst, skriv_av, meddela
         self._forra: dict[str, int] = {}
+        self._tomma: dict[str, int] = {}  # Tomma böcker läses igen först när de ändrats.
 
     def runda(self, nu: datetime) -> list[dict]:
-        kandidater = self._inkorg.att_skicka(self._tjanst)
+        kandidater = [d for d in self._inkorg.att_skicka(self._tjanst) if self._tomma.get(d.id) != d.andrad]
         stilla = [d for d in kandidater if self._forra.get(d.id) == d.andrad]
         self._forra = {d.id: d.andrad for d in kandidater}
         mottagna = []
         for dokument in stilla:
             post = self._inkorg.ta_emot(self._tjanst, dokument, self._skriv_av, nu)
             self._forra.pop(dokument.id, None)
+            if post is None:
+                self._tomma[dokument.id] = dokument.andrad
+                continue
+            self._tomma.pop(dokument.id, None)
             mottagna.append(post)
             try:
                 self._meddela(meddelande(post))
