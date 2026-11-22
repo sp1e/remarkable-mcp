@@ -1,7 +1,8 @@
 """remarkable-inkorg: anteckningar du skickar från plattan till Claude på datorn.
 
   remarkable-inkorg            hämtar det som ligger i mappen nu och avslutar
-  remarkable-inkorg --vakta    bevakar mappen så länge datorn är igång, över kabel eller Wi-Fi
+  remarkable-inkorg --vakta    bevakar mappen så länge datorn är igång, över kabel eller Wi-Fi, och kör de
+                               dagliga jobben (morgonbladet och avskriften) när plattan svarar
 
 Lägg en anteckningsbok i mappen Till Claude på plattan. Sidorna hamnar som bilder i ~/.remarkable-mcp/inkorg,
 din lokala Claude skriver av dem, och remarkable_inkorg i MCP-servern läser dem. Ändrar du boken skickas den
@@ -137,8 +138,9 @@ class Vakt:
     """Tar emot en bok först när den varit oförändrad i en runda, så att den inte skickas medan du skriver."""
 
     def __init__(self, inkorg: Inkorg, tjanst: Anteckningar, skriv_av: SkrivAv | None,
-                 meddela: Callable[[str], None]):
+                 meddela: Callable[[str], None], efter_runda: Callable[[datetime], object] | None = None):
         self._inkorg, self._tjanst, self._skriv_av, self._meddela = inkorg, tjanst, skriv_av, meddela
+        self._efter_runda = efter_runda  # De dagliga jobben, som bara körs när plattan svarade.
         self._forra: dict[str, int] = {}
         self._tomma: dict[str, int] = {}  # Tomma böcker läses igen först när de ändrats.
 
@@ -159,6 +161,8 @@ class Vakt:
                 self._meddela(meddelande(post))
             except Exception as fel:  # Posten ligger redan i inkorgen; meddelandet är en extra.
                 logg.warning("Meddelandet om %s gick inte fram: %s", post["post"], fel)
+        if self._efter_runda is not None:
+            self._efter_runda(nu)
         return mottagna
 
 
@@ -203,8 +207,8 @@ def main() -> int:
         return 1
     tjanst = bygg_tjanst(os.environ)
     inkorg = Inkorg(datamapp(os.environ) / "inkorg")
-    vakt = Vakt(inkorg, tjanst, lokal_avskrivare(tjanst.data), _meddelare(os.environ))
     if not argument:
+        vakt = Vakt(inkorg, tjanst, lokal_avskrivare(tjanst.data), _meddelare(os.environ))
         try:
             vakt.runda(datetime.now())  # En körning väntar inte på en andra runda.
             vakt.runda(datetime.now())
@@ -212,6 +216,11 @@ def main() -> int:
             print(str(fel), file=sys.stderr)
             return 1
         return 0
+    from remarkable_mcp.dagligt import Dagligt, standardjobb
+    from remarkable_mcp.transkribering import lokal_avskrivare as avskrift_claude
+    dagligt = Dagligt(datamapp(os.environ) / "dagligt.json",
+                      standardjobb(os.environ, tjanst, avskrift_claude(tjanst.data)))
+    vakt = Vakt(inkorg, tjanst, lokal_avskrivare(tjanst.data), _meddelare(os.environ), efter_runda=dagligt.runda)
     while True:
         try:
             vakt.runda(datetime.now())
