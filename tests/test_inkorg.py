@@ -8,6 +8,7 @@ from test_tjanst import DJUP, MAPP_TILL, S1, SKICKAD, FalskPlatta, content, meta
 from rm_fabrik import Lager, linje, rm_fil
 from remarkable_mcp.inkorg import Inkorg, Vakt, meddelande
 from remarkable_mcp.lager import Textlager
+from remarkable_mcp.platta import PlattanSvararInte
 from remarkable_mcp.tjanst import Anteckningar, Nekad
 
 NU = datetime(2026, 11, 22, 12, 30, 5)
@@ -208,3 +209,21 @@ def test_vakten_laser_inte_om_en_oforandrad_tom_bok_varje_runda(inkorg, tjanst, 
     for _ in range(4):
         vakt.runda(NU)
     assert len(lasningar) == 1
+
+
+def test_vakten_kor_de_dagliga_jobben_efter_en_runda_dar_plattan_svarade(inkorg, tjanst):
+    tider = []
+    vakt = Vakt(inkorg, tjanst, None, meddela=lambda text: None, efter_runda=tider.append)
+    vakt.runda(NU)
+    assert tider == [NU]
+
+
+def test_de_dagliga_jobben_kors_inte_nar_plattan_inte_svarar(inkorg, tjanst, monkeypatch):
+    def sover(mapp):
+        raise PlattanSvararInte("sover")
+    monkeypatch.setattr(tjanst, "i_mappen", sover)
+    tider = []
+    vakt = Vakt(inkorg, tjanst, None, meddela=lambda text: None, efter_runda=tider.append)
+    with pytest.raises(PlattanSvararInte):
+        vakt.runda(NU)
+    assert tider == []

@@ -4,7 +4,8 @@ import pytest
 
 from remarkable_mcp.lager import Textlager
 from remarkable_mcp.tjanst import Anteckningar, Nekad
-from remarkable_mcp.transkribering import MAX_SIDOR, klar, olasta
+from remarkable_mcp.riddle import FelKonto, Svarsfel
+from remarkable_mcp.transkribering import MAX_SIDOR, klar, olasta, transkribera
 from test_tjanst import FRI, JOBB, FalskPlatta
 
 
@@ -36,6 +37,37 @@ def test_sparad_text_tar_sidan_ur_kon(tjanst, tmp_path):
     kvar = olasta(tjanst, tmp_path / "ko")
     assert (rad["dokument_id"], rad["sida"]) not in {(r["dokument_id"], r["sida"]) for r in kvar}
     assert tjanst.sok("mjölk")
+
+
+def test_avskriften_sparar_texten_for_olasta_sidor(tjanst, tmp_path):
+    antal = len(olasta(tjanst, tmp_path / "ko"))
+    sparade = transkribera(tjanst, lambda png: "Handla mjölk", tmp_path / "ko")
+    assert sparade == antal and tjanst.sok("mjölk")
+    assert olasta(tjanst, tmp_path / "ko") == []
+
+
+def test_tom_avskrift_lamnar_sidan_kvar_i_kon(tjanst, tmp_path):
+    assert transkribera(tjanst, lambda png: "  ", tmp_path / "ko") == 0
+    assert olasta(tjanst, tmp_path / "ko")
+
+
+def test_en_sida_som_inte_gick_att_skriva_av_stoppar_inte_resten(tjanst, tmp_path):
+    antal = len(olasta(tjanst, tmp_path / "ko"))
+    anrop = []
+
+    def skriv_av(png):
+        anrop.append(png)
+        if len(anrop) == 1:
+            raise Svarsfel("Claude svarade inte i tid.")
+        return "Ring mamma"
+    assert transkribera(tjanst, skriv_av, tmp_path / "ko") == antal - 1
+
+
+def test_fel_konto_stoppar_hela_avskriften(tjanst, tmp_path):
+    def skriv_av(png):
+        raise FelKonto("Fel konto.")
+    with pytest.raises(FelKonto):
+        transkribera(tjanst, skriv_av, tmp_path / "ko")
 
 
 def test_tom_text_sparas_inte(tjanst, tmp_path):
