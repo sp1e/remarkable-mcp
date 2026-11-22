@@ -12,7 +12,7 @@ from PIL import Image
 
 from remarkable_mcp.animering import animerad_svg, tider_for_strecken
 from remarkable_mcp.film import som_gif, som_mp4
-from remarkable_mcp.katalog import (Dokument, Katalog, bygg_katalog, dokument_i_sparrad_mapp, pdf_sida,
+from remarkable_mcp.katalog import (Dokument, Katalog, _nyckel, bygg_katalog, dokument_i_sparrad_mapp, pdf_sida,
                                     saknade_sparrar, sidor_i_ordning)
 from remarkable_mcp.lager import Textlager
 from remarkable_mcp.pdfsidor import pdfsida
@@ -171,6 +171,35 @@ class Anteckningar:
         if bild.tom and sparad is None and stampel:
             self._lager.spara(dokument_id, sida_id, "", stampel)
         return Sida(dokument, nummer, len(sidor), bild, sparad)
+
+    def i_mappen(self, namn: str) -> list[Dokument]:
+        """Tillåtna dokument i mappen och dess undermappar. Läser bara metadata, så den räcker för en tät bevakning."""
+        mal = _nyckel(namn)
+        return [d for d in self._katalog().dokument() if d.mapp and _nyckel(d.mapp.split("/")[0]) == mal]
+
+    def sidor(self, dokument_id: str, tak: int = 30) -> list[tuple[Sida, str | None]]:
+        """Dokumentets sidor i ordning, med sparad text bara när den gäller sidans nuvarande version."""
+        dokument, sidor, content = self._bok(dokument_id)
+        texter = self._lager.alla().get(dokument_id, {})
+        stamplar = self._platta.skrivna_sidor([dokument_id])
+        ut: list[tuple[Sida, str | None]] = []
+        for nummer, sida_id in enumerate(sidor[:tak], start=1):
+            bild = rendera(self._platta.sida(dokument_id, sida_id), self._bakgrund(dokument_id, content, sida_id))
+            sparad = texter.get(sida_id, {})
+            stampel = stamplar.get((dokument_id, sida_id))
+            aktuell = sparad.get("text") if stampel and sparad.get("version") == stampel else None
+            ut.append((Sida(dokument, nummer, len(sidor), bild, sparad.get("text")), aktuell))
+        return ut
+
+    def spara_texter(self, dokument_id: str, texter: dict[int, str]) -> None:
+        """Som spara_text för flera sidor, med en enda hämtning av dokumentet."""
+        _, sidor, _ = self._bok(dokument_id)
+        stamplar = self._platta.skrivna_sidor([dokument_id])
+        for nummer, text in texter.items():
+            if len(text) > MAX_TEXT:
+                raise Nekad("Texten är för lång.")
+            sida_id = self._sida_id(sidor, nummer)
+            self._lager.spara(dokument_id, sida_id, text, stamplar.get((dokument_id, sida_id), ""))
 
     def streck(self, dokument_id: str, nummer: int) -> list[Streck]:
         """Sidans synliga streck i skrivordning."""

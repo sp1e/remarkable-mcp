@@ -33,6 +33,7 @@ remarkable-fargduk = "remarkable_mcp.duk:main"
 remarkable-morgonblad = "remarkable_mcp.morgonblad:main"
 remarkable-markdown = "remarkable_mcp.markdownarkiv:main"
 remarkable-xovi-autostart = "remarkable_mcp.autostart:main"
+remarkable-inkorg = "remarkable_mcp.inkorg:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
