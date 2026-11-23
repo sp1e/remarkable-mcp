@@ -66,6 +66,7 @@ INNEHALL = HOGER - VANSTER
 TEXT_GRA = 0.42                  # gråtoner: 0 är svart, 1 är vitt
 UTANFOR_GRA = 0.72
 LINJE_GRA = 0.6
+DATUMREMSA = 96                  # månadsrutans länk: bara remsan med datumet, så att pennan kan skriva under
 
 _PROVSIDOR = (
     ("Sida 1", "Tryck med fingret på knapparna.", (("Till sida 2", "sida2"), ("Till sida 3", "sida3"))),
@@ -301,7 +302,7 @@ def _manad(d: _Duk, sida: Sida, plan: list[Sida]) -> None:
             _text(d, x + 12, y + 44, str(dag.day), 34, fet=ar_rod(dag), gra=0.0 if i_perioden else UTANFOR_GRA)
             if namn_dag := namn_pa_dagen(dag):
                 _namn_i_ruta(d, namn_dag, x + 12, y + 78, dagbredd - 22)
-            _lank(d.c, (x, y, dagbredd, radhojd), nyckel_dag(dag), d.giltiga)
+            _lank(d.c, (x, y, dagbredd, DATUMREMSA), nyckel_dag(dag), d.giltiga)
 
 
 def _veckointervall(mandag: date) -> str:

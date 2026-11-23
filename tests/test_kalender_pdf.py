@@ -93,7 +93,11 @@ def test_a_a_o_gar_att_lasa():
 def test_reservtypsnittet(monkeypatch):
     monkeypatch.setattr(kalender_pdf, "TYPSNITT", (("C:/finns/inte.ttf", "C:/finns/inte-fet.ttf"),) + kalender_pdf.TYPSNITT[-1:])
     pdf = bygg_pdf(sidor(date(2026, 12, 24), date(2026, 12, 26)))
-    assert "Julafton" in pdfium.PdfDocument(pdf)[1].get_textpage().get_text_range()
+    dok = pdfium.PdfDocument(pdf)
+    manad, oversikt = dok[1].get_textpage().get_text_range(), dok[0].get_textpage().get_text_range()
+    assert "Julafton" in manad and "Måndag" in manad and "Lördag" in manad
+    assert "Fet siffra är söndag" in oversikt
+    assert b"Vera" in pdf
 
 
 def test_filen_ar_liten():
@@ -141,3 +145,13 @@ def test_kor_laddar_upp_nar_det_ombeds(tmp_path):
     uppladdade = []
     kor({"REMARKABLE_DATA": str(tmp_path)}, uppladdade.append)
     assert [f.name for f in uppladdade] == ["Kalender 2026–2027.pdf"]
+
+
+def test_manadsrutan_lankar_bara_datumremsan():
+    """Pennan ska kunna skriva i rutan utan att följa länken: bara remsan med datumet leder till dagen."""
+    for s in PLAN:
+        if s.slag != "manad":
+            continue
+        for (x0, y0, x1, y1), m in LANKAR[INDEX[s.nyckel]]:
+            if PLAN[m].slag == "dag":
+                assert 89 <= px(y1 - y0) <= 100, (s.nyckel, PLAN[m].nyckel, px(y1 - y0))
