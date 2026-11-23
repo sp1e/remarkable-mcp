@@ -61,6 +61,7 @@ TYPSNITT = (
 VANSTER = 120                    # innehållet börjar till höger om verktygsfältet
 FLIK_BREDD = 90
 FLIK_X = BREDD_PX - FLIK_BREDD
+STANGKNAPP_PX = 140              # plattans stängknapp i övre högra hörnet: tryck vid y 56 stängde dokumentet, vid y 120 inte
 HOGER = FLIK_X - 24
 INNEHALL = HOGER - VANSTER
 TEXT_GRA = 0.42                  # gråtoner: 0 är svart, 1 är vitt
@@ -207,8 +208,9 @@ def _flikar(d: _Duk, manader: list[Sida], aktiv: str) -> None:
         poster.append((MANADER[s.forsta.month - 1][0].upper(), s.nyckel, str(s.forsta.year) if nytt_ar else None, nytt_ar))
     lucka, mellan = 28, 4
     luckor = sum(1 for p in poster if p[3])
-    hojd = min(116, (HOJD_PX - 60 - lucka * luckor - mellan * (len(poster) - 1)) / len(poster))
-    y = (HOJD_PX - len(poster) * hojd - mellan * (len(poster) - 1) - lucka * luckor) / 2
+    yta = HOJD_PX - STANGKNAPP_PX - 30 - lucka * luckor - mellan * (len(poster) - 1)
+    hojd = min(116, yta / len(poster))
+    y = STANGKNAPP_PX + (yta - len(poster) * hojd) / 2
     for bokstav, nyckel, ar, nytt_ar in poster:
         y += lucka if nytt_ar else 0
         aktiv_nu = nyckel == aktiv

@@ -155,3 +155,11 @@ def test_manadsrutan_lankar_bara_datumremsan():
         for (x0, y0, x1, y1), m in LANKAR[INDEX[s.nyckel]]:
             if PLAN[m].slag == "dag":
                 assert 89 <= px(y1 - y0) <= 100, (s.nyckel, PLAN[m].nyckel, px(y1 - y0))
+
+
+def test_flikarna_ligger_under_stangknappen():
+    """Plattans stängknapp sitter i övre högra hörnet: ett tryck vid y 56 stängde dokumentet i emulatorn."""
+    for i, sida in enumerate(LANKAR):
+        for (x0, y0, x1, y1), _ in sida:
+            if px(x0) >= 1314 - 1:
+                assert 1872 - px(y1) >= 140, (PLAN[i].nyckel, 1872 - px(y1))
