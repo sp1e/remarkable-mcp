@@ -11,6 +11,7 @@ dependencies = [
     "hershey-fonts>=2.1.0",
     "chess>=1.11",
     "tzdata>=2025.1",
+    "reportlab>=4.2,<5",
 ]
 
 [project.scripts]
@@ -34,6 +35,7 @@ remarkable-morgonblad = "remarkable_mcp.morgonblad:main"
 remarkable-markdown = "remarkable_mcp.markdownarkiv:main"
 remarkable-xovi-autostart = "remarkable_mcp.autostart:main"
 remarkable-inkorg = "remarkable_mcp.inkorg:main"
+remarkable-kalender = "remarkable_mcp.kalender_pdf:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
