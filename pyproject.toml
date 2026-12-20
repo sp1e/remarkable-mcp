@@ -1,7 +1,7 @@
 [project]
 name = "remarkable-mcp"
 version = "0.1.0"
-description = "Lokal MCP-server och verktyg som låter Claude läsa handskrivna anteckningar från en reMarkable över USB"
+description = "Local MCP server and tools that let Claude read handwritten notes from a reMarkable tablet over USB or Wi-Fi"
 requires-python = ">=3.12"
 dependencies = [
     "mcp>=1.9,<2",
